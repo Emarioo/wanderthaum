@@ -14,6 +14,8 @@ import "../engine"
 
 AUTOSAVE_PERIOD :: 30 * time.Second
 
+CHECK_WORLD_FORGE_PERIOD :: 5 * time.Second
+
 GRAVITY :: -0.6
 
 game_init :: proc (state: ^GameState) {
@@ -30,7 +32,10 @@ game_init :: proc (state: ^GameState) {
     util.watcher_init(&state.engineState.storage.art_watcher, assets_path)
 
     state.default_world_path = strings.clone(string("temp_world.wth"))
-
+    
+    state.worldManager.saveFolder = strings.clone(string("userdata/saves"))
+    
+    init_world_manager(&state.worldManager)
 
     // Check which world we had previously.
 
@@ -39,7 +44,7 @@ game_init :: proc (state: ^GameState) {
 
     // state.worldManager
 
-
+    state.worldForgeEntityID = engine.INVALID_ENTITY_ID
     loaded_world := sync_world(state.default_world_path, .LOAD_WORLD, state)
     state.lastAutosaveTime = time.now()
 
@@ -73,10 +78,10 @@ try_create_player :: proc (state: ^GameState) {
         }
     }
     if state.player_id == engine.INVALID_ENTITY_ID {
-        player, player_id := engine.create_entity(&state.engineState)
+        player := engine.create_entity(&state.engineState)
         player.type = .PLAYER
         engine.set_entity_gravity(player, true)
-        state.player_id = player_id
+        state.player_id = player.id
         player.asset = engine.register_asset_empty(&state.engineState, "cube")
     }
 }
@@ -198,6 +203,70 @@ apply_force :: proc (state: ^GameState) {
 }
 
 
+check_world_forge :: proc (state: ^GameState) {
+
+    nowTime := time.now()
+
+    if time.diff(state.lastCheckWorldForge, nowTime) > CHECK_WORLD_FORGE_PERIOD {
+        state.lastCheckWorldForge = time.now()
+
+        // fmt.println("Check portals")
+
+        worldForgeAsset := engine.find_asset_by_name(&state.engineState.storage, "worldforge")
+        
+        // Update positions
+        state.hasGeneratedPortals = false
+        state.worldForgeEntityID = engine.INVALID_ENTITY_ID
+        for i in 0..<engine.get_entity_count(&state.engineState) {
+            entity := engine.get_entity_by_index(&state.engineState, i)
+            if !engine.valid_entity(&state.engineState, entity) {
+                continue
+            }
+
+            if entity.type == .PORTAL && !state.hasGeneratedPortals {
+                // remove old portals
+                engine.kill_entity(&state.engineState, entity)
+            }
+
+            if entity.asset == worldForgeAsset {
+                state.worldForgeEntityID = entity.id
+            }
+        }
+
+        if (!state.hasGeneratedPortals && state.worldForgeEntityID != engine.INVALID_ENTITY_ID) {
+            // @TODO Delete previous portals
+            state.hasGeneratedPortals = true
+            entity := engine.get_entity(&state.engineState, state.worldForgeEntityID)
+            if entity != nil {
+                // @TODO vec3 should depend on rotation of entity
+
+                portalAsset := engine.find_asset_by_name(&state.engineState.storage, "portal")
+        
+                portalIndex := 0
+                for ei in 0..<len(state.worldManager.worldEntries) {
+                    entry := &state.worldManager.worldEntries[ei]
+                    portal := engine.create_entity(&state.engineState)
+                    portal.type = .PORTAL
+                    portal.asset = portalAsset
+                    portal.flags = engine.ENTITY_FLAG_NO_COLLISION
+                    portal.portalID = cast(engine.PortalID)ei
+
+                    offset := vec3{ -22, 1.2, 0 }
+                    offset *= entity.scale
+
+                    angle: f32 = cast(f32)portalIndex * math.PI/8 - math.PI/4
+                    dist: f32 = 5.7
+                    portalIndex += 1
+                    offset += vec3{-dist*math.sin(angle), 0, dist*math.cos(angle)}
+                    offset = quaternion_rotate_vec3(entity.rot, offset)
+                    portal.rot = entity.rot
+
+                    portal.pos = entity.pos + offset
+                }
+            }
+        }
+    }
+}
 
 update_state :: proc (state: ^GameState) {
     // if len(state.recording.tick_records) > 0 {
@@ -268,6 +337,7 @@ update_state :: proc (state: ^GameState) {
         fmt.println("Saved world", state.default_world_path)
     }
     if isKeyPressed(actor, .LOAD_WORLD) {
+        state.worldForgeEntityID = engine.INVALID_ENTITY_ID
         sync_world(state.default_world_path, .LOAD_WORLD, state)
         try_create_player(state)
         fmt.println("Loaded world", state.default_world_path)
@@ -300,6 +370,8 @@ update_state :: proc (state: ^GameState) {
 
     // apply player force
     apply_force(state)
+
+    check_world_forge(state)
 
     // Update positions
     for i in 0..<engine.get_entity_count(&state.engineState) {
@@ -343,11 +415,16 @@ update_state :: proc (state: ^GameState) {
         if !engine.valid_entity(&state.engineState, a) {
             continue
         }
+        if (a.flags & engine.ENTITY_FLAG_NO_COLLISION) != 0 {
+            continue
+        }
 
         for j in i+1..<engine.get_entity_count(&state.engineState) {
             b := engine.get_entity_by_index(&state.engineState, j)
-
             if !engine.valid_entity(&state.engineState, b) {
+                continue
+            }
+            if (b.flags & engine.ENTITY_FLAG_NO_COLLISION) != 0 {
                 continue
             }
             resolve_collision(a, b)

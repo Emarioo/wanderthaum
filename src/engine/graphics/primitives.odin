@@ -10,6 +10,7 @@ import "core:strings"
 
 import "core:math/linalg/glsl"
 
+import stb_image "vendor:stb/image"
 import gl "vendor:OpenGL"
 import vk "vendor:vulkan"
 
@@ -184,6 +185,11 @@ destroy_texture :: proc (state: ^GraphicsState, texture: ^Texture) {
                 vk.DestroyImage(backend.device, tmp_texture.image, nil);
                 vk.FreeMemory(backend.device, tmp_texture.memory, nil);
                 // Descriptors are freed when destroying the descriptor pool (backend.descriptorPool, tmp_texture.descriptorSets)
+            }
+            
+            if texture.raw_data != nil {
+                stb_image.image_free(texture.raw_data)
+                texture.raw_data = nil
             }
     }
 

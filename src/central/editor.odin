@@ -370,10 +370,10 @@ tick_editor :: proc (gameState: ^GameState) {
                 continue
             }
             
-            new_entity, new_entity_id := engine.create_entity(&gameState.engineState)
+            new_entity := engine.create_entity(&gameState.engineState)
             engine.copy_entity_data(&gameState.engineState, entity, new_entity)
 
-            push_event_empty(gameState, cast(u64)new_entity_id)
+            push_event_empty(gameState, cast(u64)new_entity.id)
         }
 
         end_event(gameState)
@@ -762,7 +762,7 @@ tick_editor :: proc (gameState: ^GameState) {
 
             begin_event(gameState, .CREATE_OBJECT)
             
-            entity, entity_id := engine.create_entity(&gameState.engineState)
+            entity := engine.create_entity(&gameState.engineState)
             entity.asset = gameState.engineState.render_state.cube_asset
 
             look_mat := glsl.mat4Rotate(vec3{0,1,0}, editor.editorCamera_rot.y) *
@@ -778,7 +778,7 @@ tick_editor :: proc (gameState: ^GameState) {
                 entity.flags |= engine.ENTITY_FLAG_MOVABLE
             }
 
-            push_event_empty(gameState, entity_id)
+            push_event_empty(gameState, entity.id)
 
             end_event(gameState)
         }

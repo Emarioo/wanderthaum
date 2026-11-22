@@ -11,6 +11,7 @@ import "core:math"
 import "core:c"
 import "core:sync"
 import "base:runtime"
+import "base:intrinsics"
 import "core:time"
 
 import "vendor:glfw"
@@ -25,6 +26,7 @@ DrawOperation_Type :: enum {
     WIREFRAME,
     OBJECT,
     RECTANGLE,
+    BILLBOARD,
 }
 
 DrawOperation :: struct {
@@ -33,6 +35,8 @@ DrawOperation :: struct {
     color: vec4,
     asset: ^Asset,
     x,y,w,h: f32,
+    size: f32,
+    text: string,
 }
 
 RenderPass :: struct {
@@ -60,9 +64,9 @@ RenderState :: struct {
 
     char_asset : ^Asset,
     wierdBlock_asset : ^Asset,
-    // texture: Texture,
 
     cube_asset : ^Asset,
+    font_asset : ^Asset,
 
     first_mx : bool,
     mx, my : i32,
@@ -77,6 +81,8 @@ RenderState :: struct {
 
     graphicsState: graphics.GraphicsState,
 
+    mapped_vertex_textBuffer_data: rawptr,
+    vertex_offset: u32,
 
     initialized_once: bool,
 }
@@ -100,6 +106,7 @@ render_init_window :: proc (state: ^EngineState) {
         // render.wierdBlock_asset = register_asset_from_store(state, "block",         "models/block.glb")
         render.char_asset       = register_asset_from_store(state, "iuno",          "models/character_pbsdf.glb")
         render.cube_asset       = register_asset_from_store(state, "cube",          "models/cube.glb")
+        render.font_asset       = register_asset_from_store(state, "font",          "fonts/consolas42.png")
 
         // register_asset_from_store(state, "market1",          "models/market1.glb")
         // register_asset_from_store(state, "Barrel",          "models/Barrel.glb")
@@ -112,6 +119,7 @@ render_init_window :: proc (state: ^EngineState) {
         // register_asset_from_store(state, "Goblin_Male",          "models/Goblin_Male.glb")
         
         register_asset_from_store(state, "worldforge",          "models/worldforge.glb")
+        register_asset_from_store(state, "portal",          "models/portal.glb")
 
 
         render.initialized_once = true
@@ -484,6 +492,9 @@ render_state :: proc (state: ^EngineState) {
 
                         render_model(state, entity.asset.model, transform, currentImage = backend.currentFrame)
                     }
+
+                    // @TODO Billboard should rendered in transparent pipeline. Font texture uses alpha. So background of letters is black.
+                    billboard_begin(render)
                     
                     for i in 0..<len(render.world_pass.drawOperations) {
                         op := &render.world_pass.drawOperations[i]
@@ -491,8 +502,12 @@ render_state :: proc (state: ^EngineState) {
                             // render_wireframe(state, op.pos, op.scale, op.color.xyz)
                         } else if op.type == .OBJECT {
                             render_model(state, op.asset.model, op.transform, currentImage = backend.currentFrame)
+                        } else if op.type == .BILLBOARD {
+                            billboard_update(render, op)
                         }
                     }
+
+                    billboard_end(render)
 
 
                 graphics.vulkan_end_pipeline(backend, backend.commandBuffers[backend.currentFrame])
@@ -607,6 +622,20 @@ submit_model :: proc (state: ^EngineState, asset: ^Asset, transform: matrix[4,4]
         type = .OBJECT,
         transform = transform,
         asset = asset,
+    }
+
+    append(&render.world_pass.drawOperations, drawOperation)
+}
+
+submit_billboard :: proc (state: ^EngineState, text: string, pos: vec3, size: f32, color: vec3) {
+    render := &state.render_state
+
+    drawOperation: DrawOperation = {
+        type = .BILLBOARD,
+        text = text,
+        transform = glsl.mat4Translate(pos),
+        size = size,
+        color = vec4{color.x,color.y,color.z,1.0},
     }
 
     append(&render.world_pass.drawOperations, drawOperation)
@@ -842,7 +871,158 @@ create_cube :: proc (state: ^EngineState) -> (mesh: graphics.Mesh) {
     return
 }
 
+quaternion_rotate_vec3 :: proc(q: glsl.quat, v: vec3) -> vec3 {
+    qv := vec3{q.x, q.y, q.z}
 
+    t := 2.0 * glsl.cross(qv, v)
+
+    return v + q.w * t + glsl.cross(qv, t)
+}
+
+billboard_begin :: proc (render: ^RenderState) {
+    backend := &render.graphicsState.vulkanBackend
+    res: vk.Result
+    textBuffer := &backend.textBuffers[backend.currentFrame]
+    textBuffer.index_count = 0
+    render.vertex_offset = 0
+
+    res = vk.MapMemory(backend.device, textBuffer.vertex_bufferMemory, 0, cast(vk.DeviceSize)textBuffer.vertex_size, {}, &render.mapped_vertex_textBuffer_data)
+    graphics.check_error(res, "could not map dynamic text vertex buffer memory")
+}
+
+billboard_update :: proc (render: ^RenderState, op: ^DrawOperation) {
+    backend := &render.graphicsState.vulkanBackend
+    textBuffer := &backend.textBuffers[backend.currentFrame]
+    vdata: [^]byte = cast([^]byte)render.mapped_vertex_textBuffer_data
+
+    pos := op.transform[3].xyz
+
+    height := op.size
+    spacing : f32 = 0
+    charWid: f32 = 35
+    imgSize: f32 = 1024.0
+    charSize: f32 = imgSize / 16.0
+
+    max_char_on_row := 0
+    counter := 0
+    for ci in 0..<len(op.text) {
+        chr := op.text[ci]
+        if chr == '\n' {
+            counter = 0
+            continue
+        }
+        counter += 1
+        max_char_on_row = max(max_char_on_row, counter)
+    }
+    text_width := cast(f32)max_char_on_row * (height * charWid / charSize)
+    center_adjusted_x := -text_width / 2
+    x: f32 = center_adjusted_x
+    y: f32
+    
+    camera_rotation := linalg.quaternion_from_euler_angles_f32(render.camera_rotation.y, render.camera_rotation.x, render.camera_rotation.z, .YXZ)
+
+    for ci in 0..<len(op.text) {
+        chr := op.text[ci]
+        if chr == '\n' {
+            x = center_adjusted_x
+            y += height
+            continue
+        }
+        wStride := height * charWid / charSize
+        wuv: f32 = charWid / imgSize;
+        u: f32 = cast(f32)(chr % 16);
+        v: f32 = cast(f32)(15 - (chr / 16));
+
+        corner0 := vec3{x,           y,          0}
+        corner1 := vec3{x + wStride, y,          0}
+        corner2 := vec3{x + wStride, y + height, 0}
+        corner3 := vec3{x,           y + height, 0}
+
+        corner0 = quaternion_rotate_vec3(camera_rotation, corner0)
+        corner1 = quaternion_rotate_vec3(camera_rotation, corner1)
+        corner2 = quaternion_rotate_vec3(camera_rotation, corner2)
+        corner3 = quaternion_rotate_vec3(camera_rotation, corner3)
+
+        corner0 += pos
+        corner1 += pos
+        corner2 += pos
+        corner3 += pos
+
+        normal: vec3 = quaternion_rotate_vec3(camera_rotation, {0,0,1})
+
+        vertices: [4]Vertex = {
+            { corner0, normal, { u/16, (v)/16 }},
+            { corner1, normal, { u/16 + wuv, v/16 }},
+            { corner2, normal, { u/16 + wuv, (v+1)/16 }},
+            { corner3, normal, { u/16, (v+1)/16 }},
+        }
+
+        if render.vertex_offset + size_of(vertices) >= textBuffer.vertex_size {
+            fmt.println("Dynamic text cap was hit!", render.vertex_offset, textBuffer.vertex_size)
+            break
+        }
+
+        intrinsics.mem_copy(slice.ptr_add(vdata, cast(int)render.vertex_offset), &vertices, size_of(vertices))
+        render.vertex_offset += size_of(vertices)
+
+        textBuffer.index_count += 6
+
+        x += wStride + spacing
+    }
+
+
+}
+
+billboard_end :: proc (render: ^RenderState) {
+    backend := &render.graphicsState.vulkanBackend
+    commandBuffer := backend.commandBuffers[backend.currentFrame]
+    textBuffer := &backend.textBuffers[backend.currentFrame]
+
+    
+    vk.UnmapMemory(backend.device, textBuffer.vertex_bufferMemory)
+
+    if textBuffer.index_count == 0 {
+        return
+    }
+
+    res: vk.Result
+
+    pipeline := backend.pipeline_object
+
+    push: graphics.Object_Push_Constants
+    push.uTransform = linalg.MATRIX4F32_IDENTITY
+    push.uProjection = render.projection
+    push.diffuse_color = vec3{1,1,1}
+    push.cameraPos = render.camera_position
+    push.use_diffuseMap = 1
+
+
+    vertexBuffers: []vk.Buffer = {textBuffer.vertex_buffer};
+    offsets: []vk.DeviceSize = {0};
+    vk.CmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffers[0], raw_data(offsets))
+
+    vk.CmdPushConstants(
+        commandBuffer,
+        pipeline.pipelineLayout,
+        {.VERTEX, .FRAGMENT},
+        0,
+        cast(u32)size_of(push),
+        &push,
+    )
+    if render.font_asset.texture != nil {
+        texture := render.font_asset.texture.internal.(graphics.vulkan_Texture)
+        vk.CmdBindDescriptorSets(commandBuffer, .GRAPHICS, pipeline.pipelineLayout, 0, 1, &texture.descriptorSets[backend.currentFrame], 0, nil);
+    } else {
+        texture := backend.blank_texture.internal.(graphics.vulkan_Texture)
+        vk.CmdBindDescriptorSets(commandBuffer, .GRAPHICS, pipeline.pipelineLayout, 0, 1, &texture.descriptorSets[backend.currentFrame], 0, nil);
+    }
+
+    index_buffer := textBuffer.index_buffer
+    vk.CmdBindIndexBuffer(commandBuffer, index_buffer, 0, .UINT32)
+
+    vk.CmdDrawIndexed(commandBuffer, cast(u32)textBuffer.index_count, 1, 0, 0, 0)
+
+}
 
 
 update_projection :: proc (render : ^RenderState) {

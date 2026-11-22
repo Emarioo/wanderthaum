@@ -23,6 +23,8 @@ GameState :: struct {
     autosaveEnabled: bool,
 
     default_world_path: string,
+    
+    lastCheckWorldForge: time.Time,
 
     // Per player data
     thirdPersonDistance: f32,
@@ -30,4 +32,6 @@ GameState :: struct {
     player_id: engine.EntityID,
 
     worldManager: WorldManager,
+    worldForgeEntityID: engine.EntityID,
+    hasGeneratedPortals: bool,
 }

@@ -55,7 +55,6 @@ vulkan_make_mesh :: proc (backend: ^VulkanBackend, vertices: []f32, indices: []u
         intrinsics.mem_copy(mapped_data, raw_data(vertices), bufferInfo.size)
         
         vk.UnmapMemory(backend.device, bufferMemory)
-        check_error(res, "could not unmap vertex buffer memory")
 
         tmp_vb: vulkan_VertexBuffer
         tmp_vb.buffer = buffer
@@ -105,7 +104,6 @@ vulkan_make_mesh :: proc (backend: ^VulkanBackend, vertices: []f32, indices: []u
         intrinsics.mem_copy(mapped_data, raw_data(indices), bufferInfo.size)
         
         vk.UnmapMemory(backend.device, bufferMemory)
-        check_error(res, "could not unmap vertex buffer memory")
 
         tmp_ib: vulkan_IndexBuffer
         tmp_ib.buffer = buffer

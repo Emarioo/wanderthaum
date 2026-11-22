@@ -17,17 +17,21 @@ import "./graphics/shaderc"
 FIXED_UPDATE_DELTA :: 1.0/60.0
 
 
+PortalID :: u64
+
 EntityID :: u64
 INVALID_ENTITY_ID : EntityID : 0
 
 EntityFlag :: u8
 ENTITY_FLAG_MOVABLE : EntityFlag : 1 << 0
 ENTITY_FLAG_GRAVITY : EntityFlag : 1 << 1
+ENTITY_FLAG_NO_COLLISION : EntityFlag : 1 << 2
 
 EntityType :: enum u16 {
     STATIC,
     PLAYER,
     MONSTER,
+    PORTAL,
 }
 
 Entity :: struct {
@@ -38,13 +42,14 @@ Entity :: struct {
     vel: vec3,
     force: vec3,
 
-    lastTimeOnGround: time.Time,
-
     type: EntityType,
     flags: EntityFlag,
     hidden: bool,
     killed: bool,
     asset: ^Asset,
+
+    lastTimeOnGround: time.Time, // only relevant for entities that can jump
+    portalID: PortalID, // only relevant for PORTAL entity
 }
 
 Resource_Gate :: struct {
@@ -209,13 +214,13 @@ create_entity_from_id :: proc (state: ^EngineState, id: EntityID, loc := #caller
     return entity
 }
 
-create_entity :: proc (state: ^EngineState, loc := #caller_location) -> (^Entity, EntityID) {
+create_entity :: proc (state: ^EngineState, loc := #caller_location) -> ^Entity {
     id := rand.uint64()
     entity := create_entity_from_id(state, id, loc)
     if entity == nil {
-        return nil, INVALID_ENTITY_ID
+        return nil
     }
-    return entity, id
+    return entity
 }
 
 copy_entity_data :: proc (state: ^EngineState, from: ^Entity, to: ^Entity) {

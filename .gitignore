@@ -20,6 +20,7 @@ extern
 
 # Wanderthaum save files
 *.wth
+userdata
 
 # IDE stuff
 ols.json

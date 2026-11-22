@@ -4,6 +4,7 @@ package graphics
 import "core:fmt"
 import "core:strings"
 import "core:time"
+import "core:slice"
 import "core:os"
 import "core:dynlib"
 import "base:runtime"
@@ -59,6 +60,18 @@ vulkan_RenderPass :: struct {
     renderPass: vk.RenderPass,
 }
 
+DynamicTextBuffer :: struct {
+    vertex_buffer: vk.Buffer,
+    vertex_bufferMemory: vk.DeviceMemory,
+
+    index_buffer: vk.Buffer,
+    index_bufferMemory: vk.DeviceMemory,
+
+    vertex_size: u32,
+    index_size: u32,
+    index_count: u32,
+}
+
 VulkanBackend :: struct {
     vulkan_dll: dynlib.Library,
     proc_loader: rawptr,
@@ -99,6 +112,8 @@ VulkanBackend :: struct {
     sem_imageAvailable: [MAX_FRAMES_IN_FLIGHT]vk.Semaphore,
     sem_renderFinished: []vk.Semaphore,
     fence_inFlight: [MAX_FRAMES_IN_FLIGHT]vk.Fence,
+
+    textBuffers: [MAX_FRAMES_IN_FLIGHT]DynamicTextBuffer,
 
     currentFrame : u32,
     frame_resized: bool,
@@ -284,6 +299,8 @@ vulkan_init_upfront_internals :: proc (backend: ^VulkanBackend) {
             check_error(res, "sem failed2")
         }
     }
+
+    vulkan_prepare_text_buffers(backend, max_chars = 500)
    
     backend.compiler = shaderc.compiler_initialize()
     if backend.compiler == nil {
@@ -1209,3 +1226,126 @@ create_texture_sampler :: proc (backend: ^VulkanBackend) {
     res = vk.CreateSampler(backend.device, &samplerInfo, nil, &backend.texture_sampler)
     check_error(res, "failed to create texture sampler")
 }
+
+
+
+
+
+
+
+
+vulkan_prepare_text_buffers :: proc (backend: ^VulkanBackend, max_chars: u32) -> bool {
+    res: vk.Result
+
+    // pos:      vec3,
+    // normal:   vec3,
+    // texcoord: vec2,
+    vertex_data_size: u32 = max_chars * 4 * (3+3+2) * size_of(f32)
+    index_data_size: u32 = max_chars * 6 * size_of(u32)
+
+    for ti in 0..<len(backend.textBuffers) {
+        {
+            bufferInfo: vk.BufferCreateInfo = {
+                sType = .BUFFER_CREATE_INFO,
+                size = cast(vk.DeviceSize)(vertex_data_size),
+                usage = {.VERTEX_BUFFER},
+                sharingMode = .EXCLUSIVE,
+            }
+
+            buffer: vk.Buffer
+            bufferMemory: vk.DeviceMemory
+
+            res = vk.CreateBuffer(backend.device, &bufferInfo, nil, &buffer)
+            check_error(res, "could not create vertex buffer")
+
+            memRequirements: vk.MemoryRequirements
+            vk.GetBufferMemoryRequirements(backend.device, buffer, &memRequirements)
+            check_error(res, "could not get buffer memory requirements")
+
+            memoryTypeIndex := findMemoryType(backend, memRequirements.memoryTypeBits, { .HOST_VISIBLE, .HOST_COHERENT })
+
+            allocInfo: vk.MemoryAllocateInfo
+            allocInfo.sType = .MEMORY_ALLOCATE_INFO
+            allocInfo.allocationSize = memRequirements.size
+            allocInfo.memoryTypeIndex = cast(u32)memoryTypeIndex
+
+
+            res = vk.AllocateMemory(backend.device, &allocInfo, nil, &bufferMemory)
+            check_error(res, "could not allocate vertex buffer memory")
+
+            res = vk.BindBufferMemory(backend.device, buffer, bufferMemory, 0)
+            check_error(res, "could not bind vertex buffer memory")
+
+            // mapped_data: rawptr
+            // res = vk.MapMemory(backend.device, bufferMemory, 0, bufferInfo.size, {}, &mapped_data)
+            // check_error(res, "could not map vertex buffer memory")
+
+            // intrinsics.mem_copy(mapped_data, raw_data(vertices), bufferInfo.size)
+            
+            // vk.UnmapMemory(backend.device, bufferMemory)
+
+            backend.textBuffers[ti].vertex_buffer = buffer
+            backend.textBuffers[ti].vertex_bufferMemory = bufferMemory
+            backend.textBuffers[ti].vertex_size = vertex_data_size
+        }
+        
+        {
+            bufferInfo: vk.BufferCreateInfo = {
+                sType = .BUFFER_CREATE_INFO,
+                size = cast(vk.DeviceSize)(index_data_size),
+                usage = {.INDEX_BUFFER},
+                sharingMode = .EXCLUSIVE,
+            }
+
+            buffer: vk.Buffer
+            bufferMemory: vk.DeviceMemory
+
+            res = vk.CreateBuffer(backend.device, &bufferInfo, nil, &buffer)
+            check_error(res, "could not create vertex buffer")
+
+            memRequirements: vk.MemoryRequirements
+            vk.GetBufferMemoryRequirements(backend.device, buffer, &memRequirements)
+            check_error(res, "could not get buffer memory requirements")
+
+            memoryTypeIndex := findMemoryType(backend, memRequirements.memoryTypeBits, { .HOST_VISIBLE, .HOST_COHERENT })
+
+            allocInfo: vk.MemoryAllocateInfo
+            allocInfo.sType = .MEMORY_ALLOCATE_INFO
+            allocInfo.allocationSize = memRequirements.size
+            allocInfo.memoryTypeIndex = cast(u32)memoryTypeIndex
+
+
+            res = vk.AllocateMemory(backend.device, &allocInfo, nil, &bufferMemory)
+            check_error(res, "could not allocate vertex buffer memory")
+
+            res = vk.BindBufferMemory(backend.device, buffer, bufferMemory, 0)
+            check_error(res, "could not bind vertex buffer memory")
+
+            mapped_data: rawptr
+            res = vk.MapMemory(backend.device, bufferMemory, 0, bufferInfo.size, {}, &mapped_data)
+            check_error(res, "could not map vertex buffer memory")
+
+
+            for i in 0..<max_chars {
+                indices: [6]u32 = {
+                    4*i + 1, 4*i + 2, 4*i + 0,
+                    4*i + 0, 4*i + 2, 4*i + 3,
+                }
+                intrinsics.mem_copy(slice.ptr_add(cast([^]byte)mapped_data, cast(int)(i * size_of(indices))), &indices, size_of(indices))
+            }
+
+            vk.UnmapMemory(backend.device, bufferMemory)
+
+            backend.textBuffers[ti].index_buffer = buffer
+            backend.textBuffers[ti].index_bufferMemory = bufferMemory
+            backend.textBuffers[ti].index_size = index_data_size
+        }
+    }
+
+    return true
+}
+
+
+
+
+

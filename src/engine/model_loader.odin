@@ -31,7 +31,7 @@ Vertex :: struct {
     texcoord: vec2,
     //  joints: [4]u16,
     //  weights: [4]f32,
-}   
+}
 
 // Model_Node :: struct {
 //     name: string,

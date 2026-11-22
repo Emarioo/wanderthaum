@@ -23,6 +23,7 @@ AssetType :: enum {
     UNKNOWN,
     MODEL,
     SHADER,
+    TEXTURE,
 }
 
 Asset :: struct {
@@ -42,6 +43,9 @@ Asset :: struct {
 
     shader: ^graphics.Shader,
     wip_shader: ^graphics.Shader,
+    
+    texture: ^graphics.Texture,
+    wip_texture: ^graphics.Texture,
 }
 
 
@@ -142,6 +146,12 @@ register_asset :: proc (state: ^EngineState, name: string, path: string) -> ^Ass
             asset.type   = .MODEL
             asset.status = .NEEDS_MAIN_PROCESSING
             queue_push(&state.storage.main_queue, asset)
+        case ".png":
+            asset.type   = .TEXTURE
+            asset.status = .NEEDS_MAIN_PROCESSING
+            queue_push(&state.storage.main_queue, asset)
+        case:
+            fmt.println("Unknown asset type", path)
     }
 
     return asset
@@ -245,6 +255,18 @@ destroy_internal_asset_graphics_resources :: proc (state: ^EngineState) {
 
                 asset.status = .NEEDS_RENDER_PROCESSING
                 queue_push(&state.storage.render_queue, asset)
+            case .TEXTURE:
+                if asset.texture != nil {
+                    graphics.destroy_texture(&state.render_state.graphicsState, asset.texture)
+                    free(asset.texture)
+                    asset.texture = nil
+                }
+                if asset.wip_texture != nil {
+                    graphics.destroy_texture(&state.render_state.graphicsState, asset.wip_texture)
+                }
+
+                asset.status = .NEEDS_MAIN_PROCESSING
+                queue_push(&state.storage.main_queue, asset)
             case .UNKNOWN:
         }
     }
@@ -268,13 +290,17 @@ reload_asset :: proc (state: ^EngineState, asset: ^Asset, scheduled_time: time.T
         case .MODEL:
             // @TODO If we reload assets and switch backend at the same time thenstuff
             //   will break. probably.
-
             asset.status = .NEEDS_MAIN_PROCESSING
             queue_push(&state.storage.main_queue, asset)
-        case .SHADER:
             
+        case .SHADER:
             asset.status = .NEEDS_RENDER_PROCESSING
             queue_push(&state.storage.render_queue, asset)
+        
+        case .TEXTURE:
+            asset.status = .NEEDS_MAIN_PROCESSING
+            queue_push(&state.storage.main_queue, asset)
+
         case .UNKNOWN:
     }
 }
@@ -296,6 +322,11 @@ process_asset_main :: proc (state: ^EngineState, asset: ^Asset) -> bool {
             // False would tell CALLER that the asset isn't done yet.
             // To prevent infinite processing we return true.
             return true
+        case .TEXTURE:
+            if asset.wip_texture == nil {
+                asset.wip_texture = new(graphics.Texture)
+            }
+            load_texture(asset.path, asset.wip_texture)
         case .UNKNOWN:
             return true
     }
@@ -324,6 +355,11 @@ process_asset_render :: proc (state: ^EngineState, asset: ^Asset) -> bool {
             tmp := asset.shader
             asset.shader = asset.wip_shader
             asset.wip_shader = tmp
+        case .TEXTURE:
+            graphics.make_texture(&state.render_state.graphicsState, asset.wip_texture)
+            tmp := asset.texture
+            asset.texture = asset.wip_texture
+            asset.wip_texture = tmp
         case .UNKNOWN:
             return true
     }

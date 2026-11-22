@@ -1,10 +1,14 @@
 
+- [ ] When close to portal load that world.
+- [ ] Particle affects when close to portal. They gradually get more intense as you get closer and eventually you get sucked in and world and entities are loaded.
+- [ ] Transparent pipeline
 
 - [ ] When selecting i don't want to select background terrain. Either option to select only movable objects, or a way to only select certain types, or a selection mask on entities, or a background_obj flag where i have to hold control to include background objects.
 - [ ] Way to edit properties of entities in the world without seeing them. Reset position if they fly away really far. Delete if i can't select in the scene.
 - [ ] Separate out market assets and make them larger
 - [ ] When reloading a lot with vulkan we run out of descriptors. We need to create a new pool and free descriptors or reuse descriptors.
 - [ ] Sound
+- [ ] Play around with voice chat?
 - [ ] Multiplayer, multiple clients, game instances on the same machine, different windows, installing themselves as input actors into a game server.
 - [ ] Think about where we can utilize multithreading
 - [ ] Vulkan: Recreate pipeline when shader file changes. Right now you can reload the whole vulkan backend at least.
@@ -17,6 +21,7 @@
 
 - [ ] Test system with pre-recorded user inputs that deterministically affect the state of the world and result in a new state. We have asserts to check for certain things like player in certain position or has certain item, or is dead and so on. Tests can be run in --headless/--server mode without graphics. They can also be run with graphics mode and you can "hop" in to the world as a spectator or player. You can see how the "test player" does things and inspect and freeze the sate and step tick by tick to find bugs. With this idea it seems like we want to run a light server in the background at all times that we can attach clients to. Even on the local machine without LAN or anything. You can start the game client multiple times and see the session to join in the list. This is the basis for multiplayer which we can expand beyond the local machine to LAN and the whole internet.
 
+- [x] Basic portal model, spawning portals on world forge asset based on number of save folders.
 - [x] Rotate tool. Snap 90 degress when olding shift
 - [x] Scale tool is scuffed.
 - [x] Vulkan: Textures on models

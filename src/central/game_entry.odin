@@ -215,6 +215,25 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
     
     render_editor(state)
 
+    
+    for ei in 0..<engine.get_entity_count(&state.engineState) {
+        entity := engine.get_entity_by_index(&state.engineState, ei)
+        if !engine.valid_entity(&state.engineState, entity) {
+            continue
+        }
+        if entity.hidden || entity.type != .PORTAL {
+            continue
+        }
+
+        world_index := entity.portalID
+        worldEntry := &state.worldManager.worldEntries[world_index]
+
+        pos := entity.pos + vec3{0,1,0}
+        size: f32 = 0.37
+        color := vec3{1,1,1}
+        engine.submit_billboard(&state.engineState, worldEntry.name, pos, size, color)
+    }
+
     engine.render_state(engine_state)
 
 }

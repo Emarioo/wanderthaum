@@ -81,6 +81,15 @@ destroy_all_resources :: proc (state: ^GraphicsState) {
             destroy_pipeline(backend.device, &backend.pipeline_wireframe)
             destroy_render_pass(backend.device, &backend.default_renderPass)
             
+            
+            for i in 0..<MAX_FRAMES_IN_FLIGHT {
+                textBuffer := &backend.textBuffers[i]
+                vk.DestroyBuffer(backend.device, textBuffer.vertex_buffer, nil);
+                vk.FreeMemory(backend.device, textBuffer.vertex_bufferMemory, nil);
+                vk.DestroyBuffer(backend.device, textBuffer.index_buffer, nil);
+                vk.FreeMemory(backend.device, textBuffer.index_bufferMemory, nil);
+            }
+
             for i in 0..<MAX_FRAMES_IN_FLIGHT {
                 vk.DestroySemaphore(backend.device, backend.sem_imageAvailable[i], nil)
                 vk.DestroyFence(backend.device, backend.fence_inFlight[i], nil)
