@@ -14,13 +14,15 @@ import "../engine"
 
 AUTOSAVE_PERIOD :: 30 * time.Second
 
-CHECK_WORLD_FORGE_PERIOD :: 5 * time.Second
+CHECK_WORLD_FORGE_PERIOD :: 1 * time.Second
+CHECK_WORLD_PORTAL_PERIOD :: (time.Second * 5) / 10
 
 GRAVITY :: -0.6
 
 game_init :: proc (state: ^GameState) {
     
-    engine.engine_init(&state.engineState)
+    assets_path := strings.concatenate({state.engineState.game_directory, "/assets"})
+    engine.engine_init(&state.engineState, assets_path)
 
     // @TODO Try reading settings from a file
     generate_default_bindings(&state.keymap)
@@ -28,43 +30,51 @@ game_init :: proc (state: ^GameState) {
     engine.set_default_keymap(&state.engineState, &state.keymap)
     engine.create_input_actor(&state.engineState, &state.keymap)
 
-    assets_path := strings.concatenate({state.engineState.game_directory, "/assets"})
-    util.watcher_init(&state.engineState.storage.art_watcher, assets_path)
+    util.watcher_init(&state.worldManager.userdata_watcher, string("userdata"))
 
-    state.default_world_path = strings.clone(string("temp_world.wth"))
-    
     state.worldManager.saveFolder = strings.clone(string("userdata/saves"))
-    
+
+    // @TODO We should watch save folder for updates, new folders and such.
+
     init_world_manager(&state.worldManager)
-
-    // Check which world we had previously.
-
-    // I want to pick whether to be server or not. which IP to connect to etc.
-    // done through prototype area. huh.
-
-    // state.worldManager
-
     state.worldForgeEntityID = engine.INVALID_ENTITY_ID
-    loaded_world := sync_world(state.default_world_path, .LOAD_WORLD, state)
-    state.lastAutosaveTime = time.now()
 
-    
-    
+    state.default_world_path = strings.clone(string("userdata/worldforge.wth"))
+
+    if !os.exists(state.default_world_path) {
+        entity := engine.create_entity(&state.engineState)
+        entity.pos = {0,-3,0}
+        entity.type = .STATIC
+        entity.asset = engine.register_asset_empty(&state.engineState, "worldforge")
+
+        entity_btn := engine.create_entity(&state.engineState)
+        entity_btn.pos = {-1.0,-1.5,-6.7}
+        entity_btn.scale = {0.2,0.2,0.2}
+        entity_btn.type = .CREATE_WORLD_BUTTON
+        entity_btn.asset = engine.register_asset_empty(&state.engineState, "cube")
+
+        state.create_world_btn_id = entity_btn.id
+
+    } else {
+        sync_world(state.default_world_path, .LOAD_WORLD, state)
+
+        // If world is worldforge and doesn't have button, create it.
+        for i in 0..<engine.get_entity_count(&state.engineState) {
+            entity := engine.get_entity_by_index(&state.engineState, i)
+            if !engine.valid_entity(&state.engineState, entity) {
+                continue
+            }
+            if entity.type != .CREATE_WORLD_BUTTON {
+                continue
+            }
+            state.create_world_btn_id = entity.id
+            break
+        }
+    }
+
+    state.lastAutosaveTime = time.now()
     
     try_create_player(state)
-    
-
-
-
-    
-    // entity, _ := create_entity(&state.engineState)
-    // entity.asset = state.engineState.render_state.cube_asset
-
-    // look_mat := glsl.mat4Rotate(vec3{0,1,0}, editor.editorCamera_rot.y) *
-    //             glsl.mat4Rotate(vec3{1,0,0}, editor.editorCamera_rot.x)
-    // look_vector := glsl.normalize_vec3(look_mat[2].xyz) * -1
-    
-    // entity.pos = editor.editorCamera_pos + look_vector * 5
 }
 
 try_create_player :: proc (state: ^GameState) {
@@ -80,9 +90,19 @@ try_create_player :: proc (state: ^GameState) {
     if state.player_id == engine.INVALID_ENTITY_ID {
         player := engine.create_entity(&state.engineState)
         player.type = .PLAYER
+        player.flags = engine.ENTITY_FLAG_MOVABLE
         engine.set_entity_gravity(player, true)
         state.player_id = player.id
-        player.asset = engine.register_asset_empty(&state.engineState, "cube")
+        if os.exists("assets/models/character_pbsdf.glb") {
+            player.asset = engine.register_asset_empty(&state.engineState, "iuno")
+        } else {
+            player.asset = engine.register_asset_empty(&state.engineState, "cube")
+        }
+    } else {
+        if strings.contains(state.default_world_path, "worldforge") {
+            player := engine.get_entity(&state.engineState, state.player_id)
+            player.pos = {0,0,0}
+        }
     }
 }
 
@@ -207,6 +227,8 @@ check_world_forge :: proc (state: ^GameState) {
 
     nowTime := time.now()
 
+    // @TODO Only run this if world is worldforge
+
     if time.diff(state.lastCheckWorldForge, nowTime) > CHECK_WORLD_FORGE_PERIOD {
         state.lastCheckWorldForge = time.now()
 
@@ -224,11 +246,10 @@ check_world_forge :: proc (state: ^GameState) {
             }
 
             if entity.type == .PORTAL && !state.hasGeneratedPortals {
-                // remove old portals
-                engine.kill_entity(&state.engineState, entity)
-            }
+                // Update portals
+                engine.purge_entity(&state.engineState, cast(u32)i)
 
-            if entity.asset == worldForgeAsset {
+            } else if entity.asset == worldForgeAsset {
                 state.worldForgeEntityID = entity.id
             }
         }
@@ -266,6 +287,132 @@ check_world_forge :: proc (state: ^GameState) {
             }
         }
     }
+
+    if time.diff(state.lastCheckWorldPortal, nowTime) > CHECK_WORLD_PORTAL_PERIOD{
+        state.lastCheckWorldPortal = time.now()
+
+        player := engine.get_entity(&state.engineState, state.player_id)
+
+        for i in 0..<engine.get_entity_count(&state.engineState) {
+            entity := engine.get_entity_by_index(&state.engineState, i)
+            if !engine.valid_entity(&state.engineState, entity) {
+                continue
+            }
+            if entity.type != .PORTAL {
+                continue
+            }
+            
+            if (player != nil) {
+                dist := linalg.length(entity.pos - player.pos)
+
+                if dist < 1.2 {
+
+                    worldEntry := state.worldManager.worldEntries[entity.portalID]
+                    if len(worldEntry.path) > 0 {
+                        res := sync_world(state.default_world_path, .SAVE_WORLD, state)
+                        if !res {
+                            // error printed
+                        } else {
+                            state.worldForgeEntityID = engine.INVALID_ENTITY_ID
+                            res := sync_world(worldEntry.path, .LOAD_WORLD, state)
+                            if !res {
+                                // error printed
+                            } else {
+                                state.default_world_path = worldEntry.path
+                                try_create_player(state)
+                                fmt.println("Loaded world", worldEntry.path)
+                            }
+                        }
+                    } else {
+                        fmt.println("Cannot load server world (not implemented)", worldEntry.name, )
+                    }
+                    break
+                }
+            }
+        }
+    }
+
+    actor := &state.engineState.inputState.actors[0]
+
+    if state.editor.editorMode == .NONE && state.create_world_btn_id != engine.INVALID_ENTITY_ID {
+        entity := engine.get_entity(&state.engineState, state.create_world_btn_id)
+        player := engine.get_entity(&state.engineState, state.player_id)
+
+        if entity != nil && player != nil {
+        
+            eye_point := compute_eye_position(player)
+
+            // This camera is not up to date?
+            look_mat := glsl.mat4Rotate(vec3{0,1,0}, state.engineState.render_state.camera_rotation.y) *
+                        glsl.mat4Rotate(vec3{1,0,0}, state.engineState.render_state.camera_rotation.x)
+            look_vector_normal := glsl.normalize_vec3(look_mat[2].xyz) * -1
+
+            min_pos, max_pos := get_min_max_point(entity)
+            hit, distance := ray_aabb_intersection(eye_point, look_vector_normal, min_pos, max_pos)
+
+            // fmt.println(hit, distance, eye_point, min_pos, max_pos)
+            if hit && distance < 5 {
+                entity.scale = {0.3,0.3,0.3}
+                if isKeyPressed(actor, .PRIMARY_ACTION) {
+
+                    world_limit := 12
+                    current_count := 1
+                    name := "New World"
+                    folder_path := strings.concatenate({state.worldManager.saveFolder, "/", name})
+                    for os.exists(folder_path) && current_count + 1 < world_limit {
+                        current_count += 1
+                        name = fmt.aprint("New World", current_count)
+                        delete(folder_path)
+                        folder_path = strings.concatenate({state.worldManager.saveFolder, "/", name})
+                    }
+
+                    if current_count + 1 >= world_limit {
+                        fmt.println("Won't create world, too many (limit ", world_limit, ")")
+                    } else {
+                        create_new_world(state, name)
+                    }
+                }
+            } else {
+                entity.scale = {0.2,0.2,0.2}
+            }
+        }
+
+    }
+}
+
+
+
+
+create_new_world :: proc (state: ^GameState, name: string) -> bool {
+
+    folder_path := strings.concatenate({state.worldManager.saveFolder, "/", name})
+    world_path := strings.concatenate({folder_path, "/world.wth"})
+    camp_path := strings.concatenate({state.engineState.storage.game_directory, "/assets/worlds/camp.wth"})
+
+    if !os.exists(camp_path) {
+        fmt.println("Template world does not exist", camp_path)
+        return false
+    }
+
+    err := os.make_directory_all(folder_path)
+    if err != nil {
+        fmt.println("Cannot folder", folder_path)
+        return false
+    }
+
+    if os.exists(world_path) {
+        fmt.println("Cannot overwrite already existing world", world_path)
+        return false
+    }
+
+    err = os.copy_file(world_path, camp_path)
+    if err != nil {
+        fmt.println("Cannot copy", camp_path, "->", world_path)
+        return false
+    }
+    // Simply copying the world should cause file watcher to update portals.
+
+    return true
 }
 
 update_state :: proc (state: ^GameState) {
@@ -373,61 +520,62 @@ update_state :: proc (state: ^GameState) {
 
     check_world_forge(state)
 
-    // Update positions
-    for i in 0..<engine.get_entity_count(&state.engineState) {
-        ent := engine.get_entity_by_index(&state.engineState, i)
+    if engine.are_essential_assets_loaded(&state.engineState.storage) {
+        // Update positions
+        for i in 0..<engine.get_entity_count(&state.engineState) {
+            ent := engine.get_entity_by_index(&state.engineState, i)
 
-        if !engine.valid_entity(&state.engineState, ent) {
-            continue
-        }
-
-        if engine.is_movable_entity(ent) && engine.has_entity_gravity(ent) {
-            ent.force.y += GRAVITY
-        }
-
-        // @TODO SIMD
-        ent.vel += ent.force
-        ent.pos += ent.vel * state.engineState.fixedDelta
-        ent.force = {0,0,0}
-
-        FRICTION :: 0.85
-        ent.vel.x *= FRICTION
-        ent.vel.z *= FRICTION
-
-        FLOOR_Y :: -10.0
-
-        if ent.pos.y < FLOOR_Y {
-            ent.pos.y = FLOOR_Y
-            // ent.vel.y = 0
-            ent.vel.y *= -0.3
-            ent.lastTimeOnGround = time.now()
-        }
-
-    }
-
-
-    // @TODO Optimize below with sparse trees?
-
-    // Resolve collisions
-    for i in 0..<engine.get_entity_count(&state.engineState) {
-        a := engine.get_entity_by_index(&state.engineState, i)
-
-        if !engine.valid_entity(&state.engineState, a) {
-            continue
-        }
-        if (a.flags & engine.ENTITY_FLAG_NO_COLLISION) != 0 {
-            continue
-        }
-
-        for j in i+1..<engine.get_entity_count(&state.engineState) {
-            b := engine.get_entity_by_index(&state.engineState, j)
-            if !engine.valid_entity(&state.engineState, b) {
+            if !engine.valid_entity(&state.engineState, ent) {
                 continue
             }
-            if (b.flags & engine.ENTITY_FLAG_NO_COLLISION) != 0 {
+
+            if engine.is_movable_entity(ent) && engine.has_entity_gravity(ent) {
+                ent.force.y += GRAVITY
+            }
+
+            // @TODO SIMD
+            ent.vel += ent.force
+            ent.pos += ent.vel * state.engineState.fixedDelta
+            ent.force = {0,0,0}
+
+            FRICTION :: 0.85
+            ent.vel.x *= FRICTION
+            ent.vel.z *= FRICTION
+
+            FLOOR_Y :: -10.0
+
+            if ent.pos.y < FLOOR_Y {
+                ent.pos.y = FLOOR_Y
+                // ent.vel.y = 0
+                ent.vel.y *= -0.3
+                ent.lastTimeOnGround = time.now()
+            }
+
+        }
+
+        // @TODO Optimize below with sparse trees?
+
+        // Resolve collisions
+        for i in 0..<engine.get_entity_count(&state.engineState) {
+            a := engine.get_entity_by_index(&state.engineState, i)
+
+            if !engine.valid_entity(&state.engineState, a) {
                 continue
             }
-            resolve_collision(a, b)
+            if (a.flags & engine.ENTITY_FLAG_NO_COLLISION) != 0 {
+                continue
+            }
+
+            for j in i+1..<engine.get_entity_count(&state.engineState) {
+                b := engine.get_entity_by_index(&state.engineState, j)
+                if !engine.valid_entity(&state.engineState, b) {
+                    continue
+                }
+                if (b.flags & engine.ENTITY_FLAG_NO_COLLISION) != 0 {
+                    continue
+                }
+                resolve_collision(a, b)
+            }
         }
     }
 }

@@ -166,6 +166,11 @@ handle_arguments :: proc (state: ^GameState, args: []string) {
     state.engineState.render_state.graphicsState.renderBackend = renderBackend
 }
 
+compute_eye_position :: proc (player: ^engine.Entity) -> vec3 {
+    plr_min, plr_max := get_min_max_point(player)
+    return  player.pos + vec3{0,plr_min.y - player.pos.y + (plr_max.y - plr_min.y) * 0.87, 0}
+}
+
 tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
     engine_state := &state.engineState
     storage := &state.engineState.storage
@@ -180,8 +185,7 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
     player := engine.get_entity(engine_state, state.player_id)
     if state.editor.editorMode == .NONE {
         if player != nil {
-            plr_min, plr_max := get_min_max_point(player)
-            center_point := player.pos + vec3{0,plr_min.y - player.pos.y + (plr_max.y - plr_min.y) * 0.87, 0}
+            center_point := compute_eye_position(player)
             // if state.thirdPerson {
             minThirdPersonDistance: f32 = 0.7
             if state.thirdPersonDistance > minThirdPersonDistance {
@@ -215,7 +219,19 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
     
     render_editor(state)
 
-    
+    // @TODO World forge specific logic. Move elsewhere
+    if state.create_world_btn_id != engine.INVALID_ENTITY_ID {
+        entity := engine.get_entity(&state.engineState, state.create_world_btn_id)
+        if entity != nil {
+            pos := entity.pos + vec3{0.0,0.1,0.0}
+            size: f32 = 0.13
+            color := vec3{1,1,1}
+            engine.submit_billboard(&state.engineState, "Create New World", pos, size, color)
+        }
+    }
+
+    // Render billboard for portals
+
     for ei in 0..<engine.get_entity_count(&state.engineState) {
         entity := engine.get_entity_by_index(&state.engineState, ei)
         if !engine.valid_entity(&state.engineState, entity) {
@@ -225,8 +241,7 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
             continue
         }
 
-        world_index := entity.portalID
-        worldEntry := &state.worldManager.worldEntries[world_index]
+        worldEntry := get_world_entry(&state.worldManager, entity.portalID)
 
         pos := entity.pos + vec3{0,1,0}
         size: f32 = 0.37
@@ -255,6 +270,14 @@ tick_worker :: proc (state: ^GameState, thread_type: driver.ThreadType) {
             if asset != nil && engine.can_be_reloaded(asset) {
                 engine.reload_asset(engine_state, asset, time.now())
             }
+        }
+
+        events = util.watcher_poll(&state.worldManager.userdata_watcher)
+        for e in events {
+            fmt.printfln("%v", e)
+
+            // we should wait with refreshing a bit
+            refresh_world_manager(&state.worldManager)
         }
     }
 

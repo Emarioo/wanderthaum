@@ -103,6 +103,8 @@ sync_world :: proc (path: string, operation: World_Operation, gameState: ^GameSt
     writtenBytes: int
     seekOffset: i64
 
+    fmt.println(path, operation)
+
     defer {
         if file != nil {
             os.close(file)
@@ -218,6 +220,12 @@ sync_world :: proc (path: string, operation: World_Operation, gameState: ^GameSt
 
     } else if operation == .SAVE_WORLD {
         header: WorldFormat_Header
+
+        parent_folder := os.dir(path)
+        if !os.exists(parent_folder) {
+            // err := 
+            os.make_directory_all(parent_folder)
+        }
         
         // file, err = os.open(path, {.Read, .Write, .Create})
         file, err = os.open(path, {.Write, .Create})

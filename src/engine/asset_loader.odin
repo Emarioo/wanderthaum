@@ -33,6 +33,7 @@ Asset :: struct {
 
     type: AssetType,
     status: AssetStatus,
+    visual_only: bool,
     scheduled_time: time.Time,
     submit_time: time.Time,
     loaded_time: time.Time,
@@ -94,6 +95,8 @@ AssetStorage :: struct {
     assets_by_src:  map[string]^Asset,
     game_directory: string,
     assets_mutex:   sync.Mutex,
+
+    missing_essential_assets: u32,
     
     render_queue: AssetQueue, // These assets require processing on the render thread, OpenGL forces this work onto one thread.
     main_queue:   AssetQueue, // These assets require File IO or vertex, image loading and processing (anything that doesn't need render thread).
@@ -105,11 +108,11 @@ shorten_path :: proc (state: ^EngineState, path: string) -> string {
     return strings.cut(path, len(state.storage.art_watcher.root)+1)
 }
 
-register_asset_from_store :: proc (state: ^EngineState, name: string, rel_path: string) -> ^Asset {
+register_asset_from_store :: proc (state: ^EngineState, name: string, rel_path: string, visual_only: bool = false) -> ^Asset {
     fixed := strings.concatenate({state.storage.game_directory, "/assets/", rel_path})
-    return register_asset(state, name, fixed)
+    return register_asset(state, name, fixed, visual_only = visual_only)
 }
-register_asset :: proc (state: ^EngineState, name: string, path: string) -> ^Asset {
+register_asset :: proc (state: ^EngineState, name: string, path: string, visual_only: bool = false) -> ^Asset {
     fmt.printfln("Register %v %v", name, shorten_path(state, path))
 
     asset: ^Asset
@@ -117,6 +120,7 @@ register_asset :: proc (state: ^EngineState, name: string, path: string) -> ^Ass
     if !exists {
         asset = new(Asset)
         asset.id = rand.uint64()
+        asset.visual_only = visual_only
         asset.name = strings.clone(name)
         asset.path = strings.clone(path)
         // @TODO Check that the asset doesn't exist (path and name?)
@@ -126,11 +130,17 @@ register_asset :: proc (state: ^EngineState, name: string, path: string) -> ^Ass
         sync.unlock(&state.storage.assets_mutex)
     } else {
         asset = prevAsset
+        asset.visual_only = asset.visual_only || visual_only
         // fmt.printfln("exits")
         asset.path = strings.clone(path)
         sync.lock(&state.storage.assets_mutex)
         state.storage.assets_by_src[path] = asset
         sync.unlock(&state.storage.assets_mutex)
+    }
+
+    if !asset.visual_only {
+        sync.atomic_add(&state.storage.missing_essential_assets, 1)
+        // fmt.println("Essential assets", state.storage.missing_essential_assets, path)
     }
 
     asset.scheduled_time = time.from_nanoseconds(0)
@@ -199,6 +209,9 @@ can_be_used :: proc (asset: ^Asset) -> bool {
     return asset.status == .READY
 }
 
+are_essential_assets_loaded :: proc (storage: ^AssetStorage) -> bool {
+    return storage.missing_essential_assets == 0
+}
 
 find_asset_by_name :: proc (storage: ^AssetStorage, name: string) -> ^Asset {
     sync.lock(&storage.assets_mutex)
@@ -427,6 +440,12 @@ process_assets :: proc (state: ^EngineState, thread_type: driver.ThreadType) {
         }
         
         if finished {
+            if !asset_to_process.visual_only && asset_to_process.status == .READY {
+                if asset_to_process.wip_model == nil || asset_to_process.wip_texture != nil || asset_to_process.wip_shader != nil {
+                    sync.atomic_sub(&storage.missing_essential_assets, 1)
+                    // fmt.println("Essential assets", storage.missing_essential_assets, asset_to_process.path)
+                }
+            }
             asset_to_process.loaded_time = time.now()
             // fmt.printfln("Loaded asset '%v' %v %v", shorten_path(state, asset_to_process.path), asset_to_process.processing_time, time.diff(asset_to_process.submit_time, asset_to_process.loaded_time))
             asset_to_process = nil

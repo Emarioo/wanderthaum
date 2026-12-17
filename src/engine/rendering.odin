@@ -100,13 +100,13 @@ render_init_window :: proc (state: ^EngineState) {
 
         glfw.Init()
 
-        render.ui_shader        = register_asset_from_store(state, "ui_shader",     "shaders/ui.glsl")
-        render.object_shader    = register_asset_from_store(state, "object_shader", "shaders/object.glsl")
-        render.object_wireframe_shader = register_asset_from_store(state, "object_wireframe_shader", "shaders/object_wireframe.glsl")
+        render.ui_shader        = register_asset_from_store(state, "ui_shader",     "shaders/ui.glsl", visual_only = true)
+        render.object_shader    = register_asset_from_store(state, "object_shader", "shaders/object.glsl", visual_only = true)
+        render.object_wireframe_shader = register_asset_from_store(state, "object_wireframe_shader", "shaders/object_wireframe.glsl", visual_only = true)
         // render.wierdBlock_asset = register_asset_from_store(state, "block",         "models/block.glb")
         render.char_asset       = register_asset_from_store(state, "iuno",          "models/character_pbsdf.glb")
         render.cube_asset       = register_asset_from_store(state, "cube",          "models/cube.glb")
-        render.font_asset       = register_asset_from_store(state, "font",          "fonts/consolas42.png")
+        render.font_asset       = register_asset_from_store(state, "font",          "fonts/consolas42.png", visual_only = true)
 
         // register_asset_from_store(state, "market1",          "models/market1.glb")
         // register_asset_from_store(state, "Barrel",          "models/Barrel.glb")
@@ -118,8 +118,8 @@ render_init_window :: proc (state: ^EngineState) {
         // register_asset_from_store(state, "Market_SecondAge_Level1",          "models/Market_SecondAge_Level1.glb")
         // register_asset_from_store(state, "Goblin_Male",          "models/Goblin_Male.glb")
         
+        register_asset_from_store(state, "portal",          "models/portal.glb", visual_only = true)
         register_asset_from_store(state, "worldforge",          "models/worldforge.glb")
-        register_asset_from_store(state, "portal",          "models/portal.glb")
 
 
         render.initialized_once = true

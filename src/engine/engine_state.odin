@@ -8,6 +8,7 @@ import "core:math/linalg"
 import "core:sync"
 import "core:container/xar"
 // import "core:mem"
+import "base:runtime"
 import "core:mem/virtual"
 
 import "./util"
@@ -26,12 +27,15 @@ EntityFlag :: u8
 ENTITY_FLAG_MOVABLE : EntityFlag : 1 << 0
 ENTITY_FLAG_GRAVITY : EntityFlag : 1 << 1
 ENTITY_FLAG_NO_COLLISION : EntityFlag : 1 << 2
+// ENTITY_FLAG_HIDDEN : EntityFlag : 1 << 3
+// ENTITY_FLAG_KILLED : EntityFlag : 1 << 4
 
 EntityType :: enum u16 {
     STATIC,
     PLAYER,
     MONSTER,
     PORTAL,
+    CREATE_WORLD_BUTTON,
 }
 
 Entity :: struct {
@@ -62,6 +66,7 @@ EngineState :: struct {
 
     entities: xar.Array(Entity, 10),
     entity_id_map: map[EntityID]^Entity,
+    purged_entities: [dynamic]u32,
 
     world_arena: virtual.Arena,
 
@@ -143,7 +148,9 @@ resource_end_switch :: proc(gate: ^Resource_Gate) {
     sync.atomic_store(&gate.switching, false)
 }
 
-engine_init :: proc (state: ^EngineState) {
+engine_init :: proc (state: ^EngineState, assets_path: string) {
+    util.watcher_init(&state.storage.art_watcher, assets_path)
+
     err := virtual.arena_init_growing(&state.world_arena)
     if err != nil {
         fmt.println("Could not init arena!")
@@ -162,14 +169,8 @@ get_entity_by_index :: proc (state: ^EngineState, index: int) -> ^Entity {
     return xar.get_ptr(&state.entities, index)
 }
 
-// is_static_entity :: proc (entity: ^Entity) -> bool {
-//     return entity.type == .STATIC
-// }
 is_movable_entity :: proc (entity: ^Entity) -> bool {
     return (entity.flags & ENTITY_FLAG_MOVABLE) != 0
-}
-is_player_entity :: proc (entity: ^Entity) -> bool {
-    return entity.type == .STATIC
 }
 has_entity_gravity :: proc (entity: ^Entity) -> bool {
     return (entity.flags & ENTITY_FLAG_GRAVITY) != 0
@@ -188,10 +189,20 @@ entity_clear :: proc (state: ^EngineState) {
 }
 
 create_entity_from_id :: proc (state: ^EngineState, id: EntityID, loc := #caller_location) -> ^Entity {
-    entity, err := xar.push_back_elem_and_get_ptr(&state.entities, {})
-
-    if err != nil {
-        return nil
+    entity: ^Entity
+    err: runtime.Allocator_Error
+    if len(state.purged_entities) > 0 {
+        index := pop(&state.purged_entities)
+        entity = get_entity_by_index(state, cast(int)index)
+        if entity == nil {
+            panic("Why was entity null, we got index from purged entities list")
+        }
+        entity^ = {}
+    } else {
+        entity, err = xar.push_back_elem_and_get_ptr(&state.entities, {})
+        if err != nil {
+            return nil
+        }
     }
 
     entity.id    = id
@@ -246,6 +257,14 @@ get_entity :: proc (state: ^EngineState, id: EntityID) -> ^Entity {
 
 kill_entity :: proc (state: ^EngineState, entity: ^Entity) {
     entity.killed = true
+}
+
+purge_entity :: proc (state: ^EngineState, entityIndex: u32) {
+    entity := get_entity_by_index(state, cast(int)entityIndex)
+    delete_key(&state.entity_id_map, entity.id)
+    entity^ = {}
+    entity.killed = true
+    append(&state.purged_entities, entityIndex)
 }
 
 valid_entity :: proc (state: ^EngineState, entity: ^Entity) -> bool {

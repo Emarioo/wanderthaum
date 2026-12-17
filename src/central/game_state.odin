@@ -25,11 +25,14 @@ GameState :: struct {
     default_world_path: string,
     
     lastCheckWorldForge: time.Time,
+    lastCheckWorldPortal: time.Time,
 
     // Per player data
     thirdPersonDistance: f32,
     lastPlayerCameraRot: vec3,
     player_id: engine.EntityID,
+
+    create_world_btn_id: engine.EntityID,
 
     worldManager: WorldManager,
     worldForgeEntityID: engine.EntityID,

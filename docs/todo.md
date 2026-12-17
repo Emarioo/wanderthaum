@@ -1,7 +1,8 @@
 
-- [ ] When close to portal load that world.
 - [ ] Particle affects when close to portal. They gradually get more intense as you get closer and eventually you get sucked in and world and entities are loaded.
 - [ ] Transparent pipeline
+
+- [ ] Move world forge logic into separate file. It's implementation specifics for world forge.
 
 - [ ] When selecting i don't want to select background terrain. Either option to select only movable objects, or a way to only select certain types, or a selection mask on entities, or a background_obj flag where i have to hold control to include background objects.
 - [ ] Way to edit properties of entities in the world without seeing them. Reset position if they fly away really far. Delete if i can't select in the scene.
