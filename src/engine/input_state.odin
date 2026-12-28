@@ -33,7 +33,7 @@ Input_KeyAction_Map :: struct {
 
 Input_Action_State :: struct {
     value:   i32, // state of the action, usually 0 or 1 for key up or down. Or X/Y position for mouse. For controllers it is MININT/MAXINT which represent joystick range -1.0 .. 1.0, or 0.0 .. 1.0 for triggers.
-    pressed: i32,
+    pressed: f32,
 }
 
 Input_Actor :: struct {
@@ -58,8 +58,8 @@ isKeyDown :: proc (actor: ^Input_Actor, action: Input_Generic_Action) -> bool {
     return actor.actions[action].value > 0
 }
 
-getPressedValue :: proc (actor: ^Input_Actor, action: Input_Generic_Action) -> int {
-    return cast(int)actor.actions[action].pressed
+getPressedValue :: proc (actor: ^Input_Actor, action: Input_Generic_Action) -> f32 {
+    return actor.actions[action].pressed
 }
 
 set_default_keymap :: proc (state: ^EngineState, keymap: ^Input_KeyAction_Map) {

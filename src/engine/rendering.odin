@@ -1258,15 +1258,15 @@ ScrollProc       :: proc "c" (window: glfw.WindowHandle, xoffset, yoffset: f64) 
 
         if entry.key == PHYSICAL_KEY_SCROLLED_X {
             actor.temp_actions[entry.action].value = cast(i32)xoffset
-            actor.temp_actions[entry.action].pressed += cast(i32)xoffset
+            actor.temp_actions[entry.action].pressed += cast(f32)xoffset
         }
         if entry.key == PHYSICAL_KEY_SCROLLED_Y {
             actor.temp_actions[entry.action].value = cast(i32)yoffset
-            actor.temp_actions[entry.action].pressed += cast(i32)yoffset
+            actor.temp_actions[entry.action].pressed += cast(f32)yoffset
         }
     }
 
-    // fmt.printfln("scroll", xoffset, yoffset)
+    // fmt.println("scroll", xoffset, yoffset)
 }
 WindowSizeProc   :: proc "c" (window: glfw.WindowHandle, width, height: c.int) {
     context = runtime.default_context()

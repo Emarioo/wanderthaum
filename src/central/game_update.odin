@@ -58,7 +58,9 @@ game_init :: proc (state: ^GameState) {
     } else {
         sync_world(state.default_world_path, .LOAD_WORLD, state)
 
-        // If world is worldforge and doesn't have button, create it.
+        // @TODO If world is worldforge and doesn't have button, create it.
+        //   Code below should run when we load worldforge. Not just on game init.
+        
         for i in 0..<engine.get_entity_count(&state.engineState) {
             entity := engine.get_entity_by_index(&state.engineState, i)
             if !engine.valid_entity(&state.engineState, entity) {
@@ -278,7 +280,7 @@ check_world_forge :: proc (state: ^GameState) {
         
                 for portalIndex in 0..<len(portalIds) {
                     portalId := portalIds[portalIndex]
-                    // world := get_world(&state.worldManager, portalId)
+                    // world := get_world(&state.worldManager, portalId, false)
                     // if world == nil {
                     //     continue
                     // }
@@ -327,7 +329,7 @@ check_world_forge :: proc (state: ^GameState) {
 
                 if dist < 1.2 {
 
-                    world := get_world(&state.worldManager, entity.portalID)
+                    world := get_world(&state.worldManager, entity.portalID, false)
                     if world != nil {
                         if len(world.path) > 0 {
                             res := sync_world(state.default_world_path, .SAVE_WORLD, state)

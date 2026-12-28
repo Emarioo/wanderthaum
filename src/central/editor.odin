@@ -123,6 +123,7 @@ Editor_State :: struct {
     editorCamera_vel: vec3,
     editorCamera_rot: vec3,
 
+    asset_index_f32: f32,
     asset_index: int,
     asset_max: int,
     assetsToPick: [dynamic]^engine.Asset,
@@ -335,7 +336,8 @@ tick_editor :: proc (gameState: ^GameState) {
         begin_event(gameState, .CHANGE_ASSET_OBJECT)
         
         clear(&editor.assetsToPick)
-        editor.asset_index = 0
+        editor.asset_index_f32 = 0
+        editor.asset_index = cast(int)editor.asset_index_f32
 
         currentAsset: ^engine.Asset = nil
         if len(editor.selectedObjects) > 0 {
@@ -351,7 +353,8 @@ tick_editor :: proc (gameState: ^GameState) {
             }
             append(&editor.assetsToPick, asset)
             if asset == currentAsset {
-                editor.asset_index = index
+                editor.asset_index_f32 = cast(f32)index
+                editor.asset_index = cast(int)editor.asset_index_f32
             }
             index += 1
         }
@@ -744,7 +747,10 @@ tick_editor :: proc (gameState: ^GameState) {
                 }
             }
 
-            editor.asset_index = (editor.asset_index + scroll) %% editor.asset_max
+            x := editor.asset_index_f32 + scroll
+            y := cast(f32)editor.asset_max
+            editor.asset_index_f32 = x - y * math.floor(x / y)
+            editor.asset_index = cast(int)math.floor(editor.asset_index_f32)
             asset := editor.assetsToPick[editor.asset_index]
             for ei in editor.selectedObjects {
                 entity := engine.get_entity(&gameState.engineState, ei)

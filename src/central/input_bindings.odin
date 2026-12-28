@@ -68,7 +68,7 @@ isKeyDown :: proc (actor: ^engine.Input_Actor, action: Input_Action) -> bool {
     return engine.isKeyDown(actor, cast(engine.Input_Generic_Action)action)
 }
 
-getScrolledY :: proc (actor: ^engine.Input_Actor) -> int {
+getScrolledY :: proc (actor: ^engine.Input_Actor) -> f32 {
     return engine.getPressedValue(actor, cast(engine.Input_Generic_Action)Input_Action.SCROLL_Y)
 }
 

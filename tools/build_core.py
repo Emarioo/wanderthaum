@@ -193,7 +193,7 @@ def compile_game(options: Options):
                 print("@TODO Implement build.py package for WINDOWS")
             else:
                 basedir = os.path.dirname(options.release_path)
-                dst = os.path.basename(f"{options.release_path}.tar.gz")
+                dst = f"{options.release_path}.tar.gz"
                 src = os.path.basename(f"{options.release_path}")
                 os.system(f"tar -C {basedir} -hczf {dst} {src}")
                 print(f"Prepared {dst}")

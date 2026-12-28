@@ -41,10 +41,15 @@ WorldManager :: struct {
 }
 
 
-get_world :: proc (worldManager: ^WorldManager, portalID: engine.PortalID) -> ^World {
+get_world :: proc (worldManager: ^WorldManager, portalID: engine.PortalID, has_mutex: bool) -> ^World {
 
-    sync.mutex_lock(&worldManager.mutex)
-    defer sync.mutex_unlock(&worldManager.mutex)
+    if !has_mutex {
+        sync.mutex_lock(&worldManager.mutex)
+    }
+    defer if !has_mutex {
+        sync.mutex_unlock(&worldManager.mutex)
+    }
+
 
     world, found := worldManager.world_id_map[portalID]
     if found {
@@ -54,19 +59,24 @@ get_world :: proc (worldManager: ^WorldManager, portalID: engine.PortalID) -> ^W
     }
 }
 
-add_world :: proc (worldManager: ^WorldManager, name:  string, path: string) -> (engine.PortalID, ^World) {
+add_world :: proc (worldManager: ^WorldManager, name: string, path: string, has_mutex: bool) -> (engine.PortalID, ^World) {
 
-    sync.mutex_lock(&worldManager.mutex)
-    defer sync.mutex_unlock(&worldManager.mutex)
+    if !has_mutex {
+        sync.mutex_lock(&worldManager.mutex)
+    }
+    defer if !has_mutex { sync.mutex_unlock(&worldManager.mutex) }
 
-    id := rand.uint64()
+    id := cast(engine.PortalID)rand.uint64()
+    world_obj: World
+    world_obj.name = name
+    world_obj.path = path
 
-    world, found := worldManager.world_id_map[id]
-    if found {
-        return id, world
-    } else {
+    world, err := xar.append_and_get_ptr(&worldManager.worlds, world_obj)
+    if err != nil {
         return engine.INVALID_PORTAL_ID, nil
     }
+    worldManager.world_id_map[id] = world
+    return id, world
 }
 
 get_list_of_portal_ids :: proc (worldManager: ^WorldManager) -> [dynamic]engine.PortalID {
@@ -131,7 +141,7 @@ refresh_world_manager :: proc (worldManager: ^WorldManager) {
             world.name = entry.name
             world.path = strings.concatenate({entry.fullpath, "/world.wth"})
             if os.exists(world.path) {
-                add_world(worldManager, entry.name, world_file)
+                add_world(worldManager, entry.name, world_file, true)
             } else {
                 fmt.printfln("WARNING: Folder % has no world.wth!", entry.fullpath)
             }
@@ -139,7 +149,9 @@ refresh_world_manager :: proc (worldManager: ^WorldManager) {
     }
 
     for key, value in worldManager.world_id_map {
-        value.marked = false
+        if !value.marked {
+            fmt.println("World ref lost", value.name, value.path)
+        }
     }
 
     // @TODO Servers

@@ -1,11 +1,9 @@
 
 
-
-# Building
-
-
 # Some quick controls
 
+
+Keybindings can be found in [input_bindings.odin](./src/central/input_bindings.odin).
 
 |Key|What|
 |-|-|
@@ -19,18 +17,24 @@
 |F2|Turn on/off editor mode (no visual feedback that it's on yet)|
 |F3|Save world as *temp_world.wth* (no feedback that it worked)|
 |F4|Load world from *temp_world.wth*|
+|F5|Toggle fixed editor view, camera is fixed and WASD moves your entity.|
+|F6|Toggle hitboxes|
+|F7|Switch to OpenGL backend, window is restarted while game state remains|
+|F8|Switch to Vulkan backend, window is restarted while game state remains|
 
 |Editor Keys|What|
 |-|-|
 |K|Spawn cube 5m in front of camera|
+|Delete|Delete selected entities|
 |1|Select Tool|
 |2|Move Tool|
 |3|Scale Tool|
-|4|Rotate Tool (not implemented)|
+|4|Rotate Tool|
 |5|Asset Picker (by scrolling)|
-|Z|Undo (not implement)|
-|Shift+Z|Redo (not implemented)|
 |Left Mouse Button|To select entities or drag and move/scale/rotate entities|
+|M|Toggle movable attribute on entities|
+|Ctrl+Z|Undo|
+|Ctrl+Shift+Z|Redo|
 |X|Axis X|
 |Y|Axis Y|
 |Z|Axis Z (undo/redo is disabled while dragging)|

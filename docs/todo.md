@@ -1,6 +1,8 @@
 
 - [ ] Distribute game with a readme. Some trouble shooting instructions. Keybindings. debug controls.
 
+- [ ] The game throttles the CPU when barely any work is needed.
+
 - [ ] Particle affects when close to portal. They gradually get more intense as you get closer and eventually you get sucked in and world and entities are loaded.
 - [ ] Transparent pipeline
 
@@ -23,6 +25,34 @@
 - [ ] Shadows
 
 - [ ] Test system with pre-recorded user inputs that deterministically affect the state of the world and result in a new state. We have asserts to check for certain things like player in certain position or has certain item, or is dead and so on. Tests can be run in --headless/--server mode without graphics. They can also be run with graphics mode and you can "hop" in to the world as a spectator or player. You can see how the "test player" does things and inspect and freeze the sate and step tick by tick to find bugs. With this idea it seems like we want to run a light server in the background at all times that we can attach clients to. Even on the local machine without LAN or anything. You can start the game client multiple times and see the session to join in the list. This is the basis for multiplayer which we can expand beyond the local machine to LAN and the whole internet.
+
+
+- [ ] Create a portable Linux release package (`.tar.gz`)
+  - [ ] Build outside NixOS (e.g. Ubuntu container) to establish a compatible glibc baseline.
+  - [ ] Bundle required non-system libraries, such as GLFW and shaderc.
+  - [ ] Keep graphics drivers, Mesa, Vulkan loader, and glibc as host dependencies.
+  - [ ] Configure RPATH/RUNPATH so bundled libraries can be found.
+  - [ ] Add a `run.sh` launcher as a fallback for library lookup.
+  - [ ] Include assets and a README with runtime requirements.
+  - [ ] Test on a clean Linux environment.
+  - [ ] Verify dependencies with `ldd` and `readelf`.
+
+- [ ] Create a portable Windows release package (`.zip`)
+  - [ ] Identify required DLL dependencies.
+  - [ ] Bundle appropriate non-system DLLs.
+  - [ ] Keep Windows system libraries and GPU drivers as host dependencies.
+  - [ ] Include assets and a README with runtime requirements.
+  - [ ] Test on a clean Windows installation.
+
+- [ ] Implement cross-platform application data directory handling.
+  - [ ] Linux: support XDG data, config, state, and cache directories.
+  - [ ] Windows: use Known Folder APIs.
+  - [ ] Separate installation files from user data.
+  - [ ] Create directories when needed and handle errors explicitly.
+  - [ ] Store saves/worlds, settings, logs, and caches in appropriate locations.
+  - [ ] Avoid relying on the current working directory.
+  - [ ] Consider an option to customize the data directory.
+  - [ ] Add an "Open data directory" option in the game.
 
 - [x] Basic portal model, spawning portals on world forge asset based on number of save folders.
 - [x] Rotate tool. Snap 90 degress when olding shift

@@ -80,6 +80,10 @@ driver_event :: proc (event: driver.EventKind, event_data: ^driver.EventData, da
             game_state := cast(^GameState)event_data.user_data
             thread_type := cast(driver.ThreadType)event_data.user_index
 
+            // fmt.println("TICK", thread_type)
+
+            // @TODO Compute ticks per second for each thread.
+
             #partial switch thread_type {
                 case .UPDATE:
                     tick(game_state)
@@ -245,7 +249,7 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
             continue
         }
 
-        world := get_world(&state.worldManager, entity.portalID)
+        world := get_world(&state.worldManager, entity.portalID, false)
 
         pos := entity.pos + vec3{0,1,0}
         size: f32 = 0.37
@@ -330,12 +334,15 @@ tick :: proc (state: ^GameState) {
     }
     // state.render_state.camera_position += {5 * state.delta,0, 5 * state.delta}
 
-    
-    
-
     // if state.current_tick % 60 == 0 {
     //     fmt.printfln("fps %v", 1/state.delta)
     // }
 
-    // time.sleep(14 * 1000000)
+    if engine_state.delta/4 < engine.FIXED_UPDATE_DELTA {
+        // Sleep a bit. You can probably improve how long we should be sleeping.
+        extraTime := (engine.FIXED_UPDATE_DELTA - engine_state.delta) / 2
+        sleepTime := cast(time.Duration)(extraTime * 1.0e9)
+        time.sleep(sleepTime)
+        // fmt.println(sleepTime)
+    }
 }
