@@ -89,10 +89,10 @@ def compile_game(options: Options):
         print("Game is running, hot reloading instead")
         options.hotreload = True
 
-
-    # Ensure intermediate directory exists (where we dump object files)
-    # don't need 'int' at the moment
-    # os.makedirs(f"{REPO_ROOT}/int", exist_ok=True)
+    if options.package:
+        # Clean the release directory so previuous symlinks, files, models are removed
+        # that should not be distributed anymore.
+        shutil.rmtree(options.release_path)
 
     # Ensure release directory exists
     os.makedirs(options.release_path, exist_ok=True)
@@ -154,24 +154,19 @@ def compile_game(options: Options):
         #         pass # we assume dll is in use
 
     if not options.hotreload:
-        # @TODO If we switch between package and not then we want to wipe the release folder to ensure no
-        #    symlinks or other trash stays behind.
-        if not options.package:
-            # Instead of copying all assets to release folder we make symlinks. This way we won't accidently
-            # edit temporary shaders in the release folder. The single source of truth will be odingame/assets.
-            if OS == "windows":
-                tmp = '\\'
-                dst = f"{options.release_path.replace('/',tmp)}\\assets"
-                if not os.path.exists(dst):
-                    os.system(f"mklink /J {dst} {REPO_ROOT.replace('/',tmp)}\\assets")
-            else:
-                dst = f"{options.release_path}/assets"
-                if not os.path.exists(dst):
-                    os.symlink(f"{REPO_ROOT}/assets", dst, target_is_directory=True)
+        # Instead of copying all assets to release folder we make symlinks. This way we won't accidently
+        # edit temporary shaders in the release folder. The single source of truth will be odingame/assets.
+        # Also reduces storage usage during development.
+        if OS == "windows":
+            tmp = '\\'
+            dst = f"{options.release_path.replace('/',tmp)}\\assets"
+            if not os.path.exists(dst):
+                os.system(f"mklink /J {dst} {REPO_ROOT.replace('/',tmp)}\\assets")
         else:
-            # @TODO Clean the release directory and package into zip file, based on target (.tar.gz for linux, .zip for windows)
-            #    Always clean directory to get rid of garbage.
-            print("@TODO Implement build.py package")
+            dst = f"{options.release_path}/assets"
+            if not os.path.exists(dst):
+                os.symlink(f"{REPO_ROOT}/assets", dst, target_is_directory=True)
+                
 
     # run(f"odin build src/game {game_odin_flags}  -build-mode:dynamic -out:{gamecode_dll}")
 
@@ -192,6 +187,17 @@ def compile_game(options: Options):
                     run(f"{game_exe} {' '.join(options.run_args)}")
             except KeyboardInterrupt:
                 pass
+        
+        if options.package:
+            if OS == "Windows":
+                print("@TODO Implement build.py package for WINDOWS")
+            else:
+                basedir = os.path.dirname(options.release_path)
+                dst = os.path.basename(f"{options.release_path}.tar.gz")
+                src = os.path.basename(f"{options.release_path}")
+                os.system(f"tar -C {basedir} -hczf {dst} {src}")
+                print(f"Prepared {dst}")
+                os.system(f"tar -tf {dst}")
 
 
 def get_odin_root():

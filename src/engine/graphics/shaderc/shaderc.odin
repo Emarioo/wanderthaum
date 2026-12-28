@@ -22,13 +22,11 @@ import _c "core:c"
 when ODIN_OS == .Windows 
 {
   @(extra_linker_flags = "/NODEFAULTLIB:libcmt")
-  foreign import libshaderc {
-      "./libs/shaderc_combined.lib",
-  }
+  foreign import libshaderc { "./libs/shaderc_combined.lib" }
 }
 else when ODIN_OS == .Linux 
 {
-  foreign import libshaderc {"system:libshaderc_shared.so"} //must have package installed in system libs via a package manager or etc.
+  foreign import libshaderc { "system:shaderc_shared" }
 }
 
 @(default_calling_convention = "c")

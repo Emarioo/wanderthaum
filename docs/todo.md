@@ -1,4 +1,6 @@
 
+- [ ] Distribute game with a readme. Some trouble shooting instructions. Keybindings. debug controls.
+
 - [ ] Particle affects when close to portal. They gradually get more intense as you get closer and eventually you get sucked in and world and entities are loaded.
 - [ ] Transparent pipeline
 

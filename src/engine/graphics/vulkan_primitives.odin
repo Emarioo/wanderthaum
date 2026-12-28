@@ -145,8 +145,13 @@ convert_glsl_to_spirv :: proc (backend: ^VulkanBackend, source: string, kind: sh
 
     // @TODO Don't hardcode vulkan version
     //   We have other places where we setup the vulkan version.
-    shaderc.compile_options_set_target_env(options, shaderc.targetEnv.Vulkan, cast(u32)shaderc.envVersion.Vulkan1_4)
-    shaderc.compile_options_set_target_spirv(options, shaderc.spirvVersion.Spv1_6)
+    shaderc.compile_options_set_target_env(options, shaderc.targetEnv.Vulkan, cast(u32)shaderc.envVersion.Vulkan1_0)
+    shaderc.compile_options_set_target_spirv(options, shaderc.spirvVersion.Spv1_0)
+
+    // On my laptop vulkan 1.4 is not available.
+    // So we use 1.0 above just to be safe.
+    // shaderc.compile_options_set_target_env(options, shaderc.targetEnv.Vulkan, cast(u32)shaderc.envVersion.Vulkan1_4)
+    // shaderc.compile_options_set_target_spirv(options, shaderc.spirvVersion.Spv1_6)
 
     result := shaderc.compile_into_spv(
         backend.compiler,

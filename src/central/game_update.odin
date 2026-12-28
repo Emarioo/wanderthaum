@@ -229,6 +229,16 @@ check_world_forge :: proc (state: ^GameState) {
 
     // @TODO Only run this if world is worldforge
 
+
+    //
+    // Logic to update portals in the world
+    //
+
+    // The world manager keeps track of worlds that exist and have existed.
+    // New worlds are added to its internal list. The game can refer to
+    // them through portal id. (should probably be called world id).
+    // Should probably be an engine feature.
+
     if time.diff(state.lastCheckWorldForge, nowTime) > CHECK_WORLD_FORGE_PERIOD {
         state.lastCheckWorldForge = time.now()
 
@@ -262,22 +272,28 @@ check_world_forge :: proc (state: ^GameState) {
                 // @TODO vec3 should depend on rotation of entity
 
                 portalAsset := engine.find_asset_by_name(&state.engineState.storage, "portal")
+
+                portalIds := get_list_of_portal_ids(&state.worldManager)
+                defer delete(portalIds)
         
-                portalIndex := 0
-                for ei in 0..<len(state.worldManager.worldEntries) {
-                    entry := &state.worldManager.worldEntries[ei]
+                for portalIndex in 0..<len(portalIds) {
+                    portalId := portalIds[portalIndex]
+                    // world := get_world(&state.worldManager, portalId)
+                    // if world == nil {
+                    //     continue
+                    // }
                     portal := engine.create_entity(&state.engineState)
                     portal.type = .PORTAL
                     portal.asset = portalAsset
                     portal.flags = engine.ENTITY_FLAG_NO_COLLISION
-                    portal.portalID = cast(engine.PortalID)ei
+                    portal.portalID = portalId
 
                     offset := vec3{ -22, 1.2, 0 }
                     offset *= entity.scale
 
                     angle: f32 = cast(f32)portalIndex * math.PI/8 - math.PI/4
                     dist: f32 = 5.7
-                    portalIndex += 1
+                    // portalIndex += 1
                     offset += vec3{-dist*math.sin(angle), 0, dist*math.cos(angle)}
                     offset = quaternion_rotate_vec3(entity.rot, offset)
                     portal.rot = entity.rot
@@ -287,6 +303,10 @@ check_world_forge :: proc (state: ^GameState) {
             }
         }
     }
+
+    //
+    // Logic to walk into and teleport to the world from portals.
+    //
 
     if time.diff(state.lastCheckWorldPortal, nowTime) > CHECK_WORLD_PORTAL_PERIOD{
         state.lastCheckWorldPortal = time.now()
@@ -307,24 +327,26 @@ check_world_forge :: proc (state: ^GameState) {
 
                 if dist < 1.2 {
 
-                    worldEntry := state.worldManager.worldEntries[entity.portalID]
-                    if len(worldEntry.path) > 0 {
-                        res := sync_world(state.default_world_path, .SAVE_WORLD, state)
-                        if !res {
-                            // error printed
-                        } else {
-                            state.worldForgeEntityID = engine.INVALID_ENTITY_ID
-                            res := sync_world(worldEntry.path, .LOAD_WORLD, state)
+                    world := get_world(&state.worldManager, entity.portalID)
+                    if world != nil {
+                        if len(world.path) > 0 {
+                            res := sync_world(state.default_world_path, .SAVE_WORLD, state)
                             if !res {
                                 // error printed
                             } else {
-                                state.default_world_path = worldEntry.path
-                                try_create_player(state)
-                                fmt.println("Loaded world", worldEntry.path)
+                                state.worldForgeEntityID = engine.INVALID_ENTITY_ID
+                                res := sync_world(world.path, .LOAD_WORLD, state)
+                                if !res {
+                                    // error printed
+                                } else {
+                                    state.default_world_path = world.path
+                                    try_create_player(state)
+                                    fmt.println("Loaded world", world.path)
+                                }
                             }
+                        } else {
+                            fmt.println("Cannot load server world (not implemented)", world.name, )
                         }
-                    } else {
-                        fmt.println("Cannot load server world (not implemented)", worldEntry.name, )
                     }
                     break
                 }

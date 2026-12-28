@@ -19,6 +19,7 @@ FIXED_UPDATE_DELTA :: 1.0/60.0
 
 
 PortalID :: u64
+INVALID_PORTAL_ID : PortalID : 0
 
 EntityID :: u64
 INVALID_ENTITY_ID : EntityID : 0

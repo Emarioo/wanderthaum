@@ -75,6 +75,7 @@ DynamicTextBuffer :: struct {
 VulkanBackend :: struct {
     vulkan_dll: dynlib.Library,
     proc_loader: rawptr,
+    window: glfw.WindowHandle,
 
     compiler: shaderc.compilerT,
 
@@ -188,8 +189,15 @@ vulkan_init_window :: proc (backend: ^VulkanBackend, width, height: int, title: 
 
     window := glfw.CreateWindow(cast(c.int)width, cast(c.int)height, cloned_name, nil, nil)
 
+    backend.window = window
+
     // @TODO Find linux lib
-    path := "vulkan-1.dll"
+    path: string
+    when ODIN_OS == .Windows {
+        path = "vulkan-1.dll"
+    } else {
+        path = "libvulkan.so.1"
+    }
     did_load: bool
     backend.vulkan_dll, did_load = dynlib.load_library(path)
     if !did_load {
@@ -213,26 +221,32 @@ vulkan_init_window :: proc (backend: ^VulkanBackend, width, height: int, title: 
         applicationVersion = vk.MAKE_VERSION(1,0,0),
         pEngineName = cstring("No Engine"),
         engineVersion = vk.MAKE_VERSION(1,0,0),
-        apiVersion = vk.API_VERSION_1_4,
+        // apiVersion = vk.API_VERSION_1_4,
+        apiVersion = vk.API_VERSION_1_0,
     }
 
     extensions := glfw.GetRequiredInstanceExtensions()
     
-    // @TODO Check that extensions are supported
+    hasValidationLayers := checkValidationLayerSupport()
 
     createInfo: vk.InstanceCreateInfo = {
         sType = vk.StructureType.INSTANCE_CREATE_INFO,
         pApplicationInfo = &backend.appInfo,
         enabledExtensionCount = cast(u32)len(extensions),
         ppEnabledExtensionNames = raw_data(extensions),
-        enabledLayerCount = cast(u32)len(validationLayers),
-        ppEnabledLayerNames = raw_data(validationLayers),
+    }
+
+    if hasValidationLayers {
+        createInfo.enabledLayerCount = cast(u32)len(validationLayers)
+        createInfo.ppEnabledLayerNames = raw_data(validationLayers)
+    } else {
+        fmt.printfln("\033[33mWARNING:\033[0m VULKAN library does not support validation layers.")
     }
 
     res: vk.Result
     res = vk.CreateInstance(&createInfo, nil, &backend.instance)
     if res != .SUCCESS {
-        fmt.printfln("Failed creating vk instance")
+        fmt.printfln("Failed creating vk instance %v (%d)", res, res)
         os.exit(1)
     }
 
@@ -1019,7 +1033,29 @@ create_swapchain :: proc (backend: ^VulkanBackend) {
         backend.imageCount = backend.capabilities.maxImageCount
     }
 
-    backend.extent = backend.capabilities.currentExtent
+    if backend.capabilities.currentExtent.width != 0xFFFFFFFF {
+        backend.extent = backend.capabilities.currentExtent
+    } else {
+        width, height := glfw.GetFramebufferSize(backend.window)
+
+        // if width == 0 || height == 0 {
+        //     // Window minimized. Wait until it becomes visible.
+        //     return
+        // }
+
+        backend.extent.width = clamp(
+            u32(width),
+            backend.capabilities.minImageExtent.width,
+            backend.capabilities.maxImageExtent.width,
+        )
+
+        backend.extent.height = clamp(
+            u32(height),
+            backend.capabilities.minImageExtent.height,
+            backend.capabilities.maxImageExtent.height,
+        )
+    }
+    // fmt.println(backend.capabilities)
     
     backend.depthImages = make([]vk.Image, backend.imageCount)
     backend.depthMemories = make([]vk.DeviceMemory, backend.imageCount)

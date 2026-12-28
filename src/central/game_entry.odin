@@ -163,6 +163,10 @@ handle_arguments :: proc (state: ^GameState, args: []string) {
     }
 
     state.engineState.server_mode = server_mode
+
+    // @TODO If graphics backend doesn't exist, maybe vulkan doesnt exist
+    //   but opengl does. Then we should do a good error here.
+    //   If no backend was specified we try vulkan first and then opengl.
     state.engineState.render_state.graphicsState.renderBackend = renderBackend
 }
 
@@ -241,12 +245,12 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
             continue
         }
 
-        worldEntry := get_world_entry(&state.worldManager, entity.portalID)
+        world := get_world(&state.worldManager, entity.portalID)
 
         pos := entity.pos + vec3{0,1,0}
         size: f32 = 0.37
         color := vec3{1,1,1}
-        engine.submit_billboard(&state.engineState, worldEntry.name, pos, size, color)
+        engine.submit_billboard(&state.engineState, world.name, pos, size, color)
     }
 
     engine.render_state(engine_state)
@@ -276,7 +280,13 @@ tick_worker :: proc (state: ^GameState, thread_type: driver.ThreadType) {
         for e in events {
             fmt.printfln("%v", e)
 
-            // we should wait with refreshing a bit
+            // We should wait with refreshing a bit.
+            // We may get many updates at once.
+            // If we save world to disc then this will also trigger
+            // which we really don't care about since we know that we did the change.
+            // If Player externally adds a new world (which they downloaded from internet or
+            // they added a world they manually used ass backup or something) then we
+            // want to detect and refresh.
             refresh_world_manager(&state.worldManager)
         }
     }

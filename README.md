@@ -1,20 +1,11 @@
 
-@TODO
-- Brief text about game and project
-- How to build, install, run
-- Dependencies
+
+
+# Building
 
 
 # Some quick controls
 
-Download Odin compiler and set PATH environment variable. Check with `where odin` in terminal on Windows.
-
-Current Odin version: `odin-windows-amd64-dev-2026-10`. It is recommended to download the exact same version. It may not compile otherwise.
-
-```bash
-# Compile and run game with
-build.py run
-```
 
 |Key|What|
 |-|-|
@@ -58,25 +49,40 @@ See function `KeyProc` in `rendering.odin` for up-to-date keybindings.
 - Code, model, texture, shader hot-reloading
 
 # Building
-**Dependencies**
-- Odin
-- GLFW
-- OpenGL
-- cgltf
-- stb_image
+
+Some platform information:
+- Game supports Windows and Linux (tested on Ubuntu and NixOS)
+- Game supports OpenGL and Vulkan
+- Uses GLFW as windowing library (Wayland and X11 support)
+
+## Dependencies
+
+|What|Version|Note|
+|-|-|-|
+|Python|3.11|Older may work|
+|Odin|`odin-windows-amd64-dev-2026-10`|This exact version is known to work, other versions may have compiler errors.|
+|cgltf|?|Provided with Odin|
+|stb_image|?|Provided with Odin|
+
+## Setup
+
+Download Odin compiler and set PATH environment variable. Check with `where odin` in terminal on Windows.
 
 Odin provides **GLFW** and **OpenGL bindings** for Windows and Linux.
-It also has cgltf and stb_image but on Linux you will need to build them yourself (binaries not provided automatically).
 
-For models, you need to export the blender files.
-Not automatic at the moment. **WIP**
+On Linux when downloading compiler you need to run build script for some libraries like cgltf among others.
+When compiling Odin gives you an error explaining which script to run.
+
+Models exist in raw form (`.blend`) in the project.
+You need to convert them to .glb files in blinder.
+`art/models/worldforge.blend` -> `assets/models/worldforge.glb`
 
 Build and run the game:
 ```bash
-build.py run
+./build.py run
 ```
 
 The game folder can be found in: releases/odingame-0.0.1-windows-x86_64/odingame.exe
 
 ## IMPORTANT
-Use the latest odin. There is a bug with global variable for environment variables that causes crash when using dlls which we are with hotreloading.
+Use the latest odin. There is a bug with global variable for environment variables that causes crash when using dlls which we are with hotreloading. (me from the future: is this true? which issue, pull request solves it, which version was it fixed in?)

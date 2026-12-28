@@ -4,7 +4,7 @@ import os, sys, subprocess, shlex, platform, shutil, glob
 
 import tools.build_core as build_core
 
-REPO_ROOT = os.path.dirname(__file__)
+REPO_ROOT = os.path.abspath(os.path.dirname(__file__))
 
 def main():
     VERSION = "0.0.1"
@@ -17,14 +17,6 @@ def main():
         game_head = "src/game_head",
         project_name = "wanderthaum",
     )
-    
-    # options = build_core.Options(
-    #     version = "0.0.1",
-    #     release_path = f"{REPO_ROOT}/releases/vulkantest-{VERSION}-{TARGET}",
-    #     game_src = "src/vulkantest",
-    #     project_name = "vulkantest",
-    # )
-
 
 
     if "hot" in sys.argv:

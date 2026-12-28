@@ -35,26 +35,21 @@ start :: proc (fresh_lib_path: string) {
     // when game code is unloaded. We could move this to engine or game code if we wish.
     libraries: [dynamic]string
 
-    temp_lib_path  : string
-    tempfirst_lib_path  : string
+    temp_lib_path:      string
+    tempfirst_lib_path: string
+    err: runtime.Allocator_Error
     when ODIN_OS == .Linux {
         temp_lib_path, err   = filepath.join([]string{ exe_dir, "/lib_gamecode.so"  })
         tempfirst_lib_path, err  = filepath.join([]string{ exe_dir, "/lib_fgamecode.so"  })
         
         append(&libraries, "libglfw.so.3")
-        // @TODO Load vulkan
-        // permanent_library_load("libGL.so")
-        // permanent_library_load("glfw")
-        // permanent_library_load("GL")
+        append(&libraries, "libGL.so")
     } else {
-        err: runtime.Allocator_Error
         temp_lib_path, err      = filepath.join([]string{ exe_dir, "/_gamecode.dll"  })
         tempfirst_lib_path, err = filepath.join([]string{ exe_dir, "/_fgamecode.dll"  })
 
         append(&libraries, "glfw3.dll")
         append(&libraries, "OpenGL32.dll")
-        // @TODO Load vulkan
-        // append(&libraries, "vulkan-1.dll")
     }
 
     for lib in libraries {

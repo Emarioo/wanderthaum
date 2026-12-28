@@ -49,6 +49,8 @@ RenderState :: struct {
     windowPosX, windowPosY: i32,
     hasPreviousWindowPos: bool,
 
+    supportsWindowPositioning: bool,
+
     ui_shader : ^Asset,
     object_shader : ^Asset,
     object_wireframe_shader : ^Asset,
@@ -93,6 +95,8 @@ render_init_window :: proc (state: ^EngineState) {
     render := &state.render_state
 
     if !render.initialized_once {
+
+        render.supportsWindowPositioning =  glfw.GetPlatform() == glfw.PLATFORM_WAYLAND
     
         render.cameraSensitivity = 0.16
         render.width = 800
@@ -145,7 +149,9 @@ render_init_window :: proc (state: ^EngineState) {
     }
 
     if state.render_state.hasPreviousWindowPos {
-        glfw.SetWindowPos(window, state.render_state.windowPosX, state.render_state.windowPosY)
+        if state.render_state.supportsWindowPositioning {
+            glfw.SetWindowPos(window, state.render_state.windowPosX, state.render_state.windowPosY)
+        }
     }
 
     glfw.SetWindowUserPointer(window, state)
@@ -204,8 +210,10 @@ init_render_state :: proc (state: ^EngineState) {
 }
 
 destroy_all_window_resources :: proc (engineState: ^EngineState) {
-    engineState.render_state.windowPosX, engineState.render_state.windowPosY = glfw.GetWindowPos(engineState.render_state.window)
-    engineState.render_state.hasPreviousWindowPos = true
+    if engineState.render_state.supportsWindowPositioning {
+        engineState.render_state.windowPosX, engineState.render_state.windowPosY = glfw.GetWindowPos(engineState.render_state.window)
+        engineState.render_state.hasPreviousWindowPos = true
+    }
     glfw.DestroyWindow(engineState.render_state.window)
     engineState.render_state.window = nil
 }

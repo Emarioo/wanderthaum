@@ -15,8 +15,10 @@ import "core:os"
 import "core:strings"
 import "core:fmt"
 import "core:sync"
+import "core:math/rand"
 import "../engine/util"
 import "../engine"
+import "core:container/xar"
 
 World :: struct {
     name: string,
@@ -24,13 +26,14 @@ World :: struct {
     path: string,
     address: string, // "ip_address:port"
 
+    marked: bool,
 }
 
 
 WorldManager :: struct {
 
     worlds: xar.Array(World, 10),
-    world_id_map: map[PortalID]^World,
+    world_id_map: map[engine.PortalID]^World,
 
     saveFolder: string,
     userdata_watcher: util.Watcher,
@@ -43,12 +46,35 @@ get_world :: proc (worldManager: ^WorldManager, portalID: engine.PortalID) -> ^W
     sync.mutex_lock(&worldManager.mutex)
     defer sync.mutex_unlock(&worldManager.mutex)
 
-    world, found := state.worldManager.world_id_map[portalID]
+    world, found := worldManager.world_id_map[portalID]
     if found {
         return world
     } else {
         return nil
     }
+}
+
+add_world :: proc (worldManager: ^WorldManager, name:  string, path: string) -> (engine.PortalID, ^World) {
+
+    sync.mutex_lock(&worldManager.mutex)
+    defer sync.mutex_unlock(&worldManager.mutex)
+
+    id := rand.uint64()
+
+    world, found := worldManager.world_id_map[id]
+    if found {
+        return id, world
+    } else {
+        return engine.INVALID_PORTAL_ID, nil
+    }
+}
+
+get_list_of_portal_ids :: proc (worldManager: ^WorldManager) -> [dynamic]engine.PortalID {
+    portalIds: [dynamic]engine.PortalID
+    for key, value in worldManager.world_id_map {
+        append(&portalIds, key)
+    }
+    return portalIds
 }
 
 init_world_manager :: proc (worldManager: ^WorldManager) {
@@ -64,41 +90,7 @@ init_world_manager :: proc (worldManager: ^WorldManager) {
         return
     }
 
-    entries, err := os.read_all_directory_by_path(worldManager.saveFolder, context.allocator)
-    if err != nil {
-        // Folder should exist
-        fmt.println("Failed reading entries in save folder.", worldManager.saveFolder)
-        os.exit(1)
-    }
-
-    for entry in entries {
-        worldEntry: WorldEntry
-        worldEntry.name = entry.name
-        worldEntry.path = strings.concatenate({entry.fullpath, "/world.wth"})
-        if os.exists(worldEntry.path) {
-            append(&worldManager.worldEntries, worldEntry)
-        }
-    }
-
-    server_file := strings.concatenate({worldManager.saveFolder, "/servers.txt"})
-
-
-    if os.exists(server_file) {
-        data, err := os.read_entire_file(server_file, context.allocator)
-        if err != nil {
-            fmt.println("Failed reading servers.", server_file)
-            os.exit(1)
-        }
-
-        // parse servers
-        
-        // entry: WorldEntry
-        // entry.name = entry.name
-        // entry.path = entry.fullpath
-        // append(&worldManager.worldEntries, entry)
-    }
-
-    fmt.println("World saves", worldManager.worldEntries)
+    refresh_world_manager(worldManager)
 }
 
 refresh_world_manager :: proc (worldManager: ^WorldManager) {
@@ -112,37 +104,62 @@ refresh_world_manager :: proc (worldManager: ^WorldManager) {
         fmt.println("Failed reading entries in save folder.", worldManager.saveFolder)
         os.exit(1)
     }
+    
+    for key, value in worldManager.world_id_map {
+        value.marked = false
+    }
 
-    clear(&worldManager.worldEntries)
-
-    // @TODO We need to put mutex here.
     for entry in entries {
-        world: World
-        world.name = entry.name
-        world.path = strings.concatenate({entry.fullpath, "/world.wth"})
-        if os.exists(world.path) {
-            append(&worldManager.worlds, world)
+
+        world_file := strings.concatenate({entry.fullpath, "/world.wth"})
+
+        foundPortalId: engine.PortalID = engine.INVALID_PORTAL_ID
+        foundWorld:    ^World
+
+        for key, value in worldManager.world_id_map {
+            if value.path == world_file {
+                // found it.
+                // No need to recreate it.
+                foundPortalId = key
+                foundWorld = value
+                break
+            }
+        }
+
+        if foundWorld == nil {
+            world: World
+            world.name = entry.name
+            world.path = strings.concatenate({entry.fullpath, "/world.wth"})
+            if os.exists(world.path) {
+                add_world(worldManager, entry.name, world_file)
+            } else {
+                fmt.printfln("WARNING: Folder % has no world.wth!", entry.fullpath)
+            }
         }
     }
 
-    server_file := strings.concatenate({worldManager.saveFolder, "/servers.txt"})
+    for key, value in worldManager.world_id_map {
+        value.marked = false
+    }
 
+    // @TODO Servers
+    // server_file := strings.concatenate({worldManager.saveFolder, "/servers.txt"})
 
-    if os.exists(server_file) {
-        data, err := os.read_entire_file(server_file, context.allocator)
-        if err != nil {
-            fmt.println("Failed reading servers.", server_file)
-            os.exit(1)
-        }
+    // if os.exists(server_file) {
+    //     data, err := os.read_entire_file(server_file, context.allocator)
+    //     if err != nil {
+    //         fmt.println("Failed reading servers.", server_file)
+    //         os.exit(1)
+    //     }
 
-        // parse servers
+    //     // parse servers
         
-        // entry: WorldEntry
-        // entry.name = entry.name
-        // entry.path = entry.fullpath
-        // append(&worldManager.worldEntries, entry)
-    }
+    //     // entry: WorldEntry
+    //     // entry.name = entry.name
+    //     // entry.path = entry.fullpath
+    //     // append(&worldManager.worldEntries, entry)
+    // }
 
-    fmt.println("World saves", worldManager.worldEntries)
+    fmt.println("Total worlds:", len(worldManager.world_id_map))
 }
 
