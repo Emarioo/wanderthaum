@@ -1,10 +1,13 @@
+- [ ] Create some enemies, slimes?
+
+- [ ] Create a bow. A way to shot.
 
 - [ ] Distribute game with a readme. Some trouble shooting instructions. Keybindings. debug controls.
 
-- [ ] The game throttles the CPU when barely any work is needed.
+- [ ] Investigate optimizing CPU utilization when little is happening. And when idle, unfocused.
 
 - [ ] Particle affects when close to portal. They gradually get more intense as you get closer and eventually you get sucked in and world and entities are loaded.
-- [ ] Transparent pipeline
+- [ ] Transparent pipeline. For billboard text.
 
 - [ ] Move world forge logic into separate file. It's implementation specifics for world forge.
 
@@ -18,6 +21,7 @@
 - [ ] Think about where we can utilize multithreading
 - [ ] Vulkan: Recreate pipeline when shader file changes. Right now you can reload the whole vulkan backend at least.
 - [ ] Vulkan: Resize swapchain when we resize window.
+- [ ] We get failed acquire next image ERROR_SURFACE_LOST_KHR on NixOS hyprland sometimes. Related to switching workspaces, focus or something not sure.
 - [ ] We have some string memory leaks here and there.
 
 - [ ] Auto export blender models to .glb. This is done when the game is in focus and a change in blender file is detected. If game is unfocused and gains focus then we should export assets for the accumulated changes. We don't want to export everytime you save the blender file. Blender might not like it very much, things can get wierd? We can try at least? Question is what to export in the scene as well. A blender scene

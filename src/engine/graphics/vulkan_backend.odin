@@ -137,7 +137,7 @@ VulkanBackend :: struct {
 check_error :: proc (err: vk.Result, msg: string) {
     if err != .SUCCESS {
         fmt.println(msg, err)
-        panic("PANIC")
+        panic("Vulkan error, quitting")
     }
 }
 

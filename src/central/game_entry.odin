@@ -190,6 +190,23 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
 
     engine.process_assets(&state.engineState, thread_type)
 
+
+    // if state.editor.editorMode != .FREECAM {
+    //     if player != nil {
+    //         player.force += force
+    //     }
+    //     player_rot := state.engineState.render_state.input_rotation
+
+
+    if state.editor.editorMode != .FREECAM {
+        player_rot := state.engineState.render_state.input_rotation
+        // player.rot = linalg.quaternion_from_euler_angles_f32(player_rot.y + math.PI, -player_rot.x, player_rot.z, .YXZ)
+        // player.rot = linalg.quaternion_from_euler_angles_f32(player_rot.y + math.PI, 0, 0, .YXZ)
+        // player.rot = linalg.quaternion_from_euler_angles_f32(player_rot.y, 0, 0, .YXZ)
+
+        state.lastPlayerCameraRot = player_rot
+    }
+
     player := engine.get_entity(engine_state, state.player_id)
     if state.editor.editorMode == .NONE {
         if player != nil {
@@ -250,6 +267,9 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
         }
 
         world := get_world(&state.worldManager, entity.portalID, false)
+        if world == nil {
+            continue
+        }
 
         pos := entity.pos + vec3{0,1,0}
         size: f32 = 0.37

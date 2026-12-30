@@ -39,9 +39,11 @@ game_init :: proc (state: ^GameState) {
     init_world_manager(&state.worldManager)
     state.worldForgeEntityID = engine.INVALID_ENTITY_ID
 
+    // Users can modify their worldforge to their liking?
     state.default_world_path = strings.clone(string("userdata/worldforge.wth"))
 
     if !os.exists(state.default_world_path) {
+        // Create default worldforge if it doesn't exist.
         entity := engine.create_entity(&state.engineState)
         entity.pos = {0,-3,0}
         entity.type = .STATIC
@@ -192,7 +194,7 @@ apply_force :: proc (state: ^GameState) {
         // player.rot = linalg.quaternion_from_euler_angles_f32(player_rot.y + math.PI, 0, 0, .YXZ)
         player.rot = linalg.quaternion_from_euler_angles_f32(player_rot.y, 0, 0, .YXZ)
 
-        state.lastPlayerCameraRot = player_rot
+        // state.lastPlayerCameraRot = player_rot
         
         scrollSensitivity :f32= 0.2
         scroll := -getScrolledY(actor)
@@ -259,6 +261,10 @@ check_world_forge :: proc (state: ^GameState) {
 
             if entity.type == .PORTAL && !state.hasGeneratedPortals {
                 // Update portals
+                // @TODO only purge invalid portals?
+                // Create a bitmap for all portal ids
+                // check if any portal id isn't covered and create entitiy for them
+                // rearrange portal positions as needed?
                 engine.purge_entity(&state.engineState, cast(u32)i)
 
             } else if entity.asset == worldForgeAsset {
