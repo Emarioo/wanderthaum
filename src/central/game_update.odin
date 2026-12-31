@@ -20,6 +20,13 @@ CHECK_WORLD_PORTAL_PERIOD :: (time.Second * 5) / 10
 GRAVITY :: -0.6
 
 game_init :: proc (state: ^GameState) {
+
+    if state.engineState.server_mode {
+        start_server(&state.multiplayerState, state.port)
+    } else {
+        connect_to_server(&state.multiplayerState, "127.0.0.1", state.port)
+    }
+
     
     assets_path := strings.concatenate({state.engineState.game_directory, "/assets"})
     engine.engine_init(&state.engineState, assets_path)
@@ -39,46 +46,59 @@ game_init :: proc (state: ^GameState) {
     init_world_manager(&state.worldManager)
     state.worldForgeEntityID = engine.INVALID_ENTITY_ID
 
-    // Users can modify their worldforge to their liking?
-    state.default_world_path = strings.clone(string("userdata/worldforge.wth"))
+    if state.engineState.server_mode {
+        state.default_world_path = state.worldPath
 
-    if !os.exists(state.default_world_path) {
-        // Create default worldforge if it doesn't exist.
-        entity := engine.create_entity(&state.engineState)
-        entity.pos = {0,-3,0}
-        entity.type = .STATIC
-        entity.asset = engine.register_asset_empty(&state.engineState, "worldforge")
-
-        entity_btn := engine.create_entity(&state.engineState)
-        entity_btn.pos = {-1.0,-1.5,-6.7}
-        entity_btn.scale = {0.2,0.2,0.2}
-        entity_btn.type = .CREATE_WORLD_BUTTON
-        entity_btn.asset = engine.register_asset_empty(&state.engineState, "cube")
-
-        state.create_world_btn_id = entity_btn.id
+        if !os.exists(state.default_world_path) {
+            fmt.printfln("ERROR: World (%v) does not exist. @TODO Create default world.", state.default_world_path)
+            os.exit(1)
+        } else {
+            sync_world(state.default_world_path, .LOAD_WORLD, state)
+        }
 
     } else {
-        sync_world(state.default_world_path, .LOAD_WORLD, state)
+        // Users can modify their worldforge to their liking?
+        state.default_world_path = strings.clone(string("userdata/worldforge.wth"))
 
-        // @TODO If world is worldforge and doesn't have button, create it.
-        //   Code below should run when we load worldforge. Not just on game init.
-        
-        for i in 0..<engine.get_entity_count(&state.engineState) {
-            entity := engine.get_entity_by_index(&state.engineState, i)
-            if !engine.valid_entity(&state.engineState, entity) {
-                continue
+        if !os.exists(state.default_world_path) {
+            // Create default worldforge if it doesn't exist.
+            entity := engine.create_entity(&state.engineState)
+            entity.pos = {0,-3,0}
+            entity.type = .STATIC
+            entity.asset = engine.register_asset_empty(&state.engineState, "worldforge")
+
+            entity_btn := engine.create_entity(&state.engineState)
+            entity_btn.pos = {-1.0,-1.5,-6.7}
+            entity_btn.scale = {0.2,0.2,0.2}
+            entity_btn.type = .CREATE_WORLD_BUTTON
+            entity_btn.asset = engine.register_asset_empty(&state.engineState, "cube")
+
+            state.create_world_btn_id = entity_btn.id
+
+        } else {
+            sync_world(state.default_world_path, .LOAD_WORLD, state)
+
+            // @TODO If world is worldforge and doesn't have button, create it.
+            //   Code below should run when we load worldforge. Not just on game init.
+            
+            for i in 0..<engine.get_entity_count(&state.engineState) {
+                entity := engine.get_entity_by_index(&state.engineState, i)
+                if !engine.valid_entity(&state.engineState, entity) {
+                    continue
+                }
+                if entity.type != .CREATE_WORLD_BUTTON {
+                    continue
+                }
+                state.create_world_btn_id = entity.id
+                break
             }
-            if entity.type != .CREATE_WORLD_BUTTON {
-                continue
-            }
-            state.create_world_btn_id = entity.id
-            break
         }
+        
+        try_create_player(state)
     }
 
     state.lastAutosaveTime = time.now()
     
-    try_create_player(state)
 }
 
 try_create_player :: proc (state: ^GameState) {
@@ -99,6 +119,8 @@ try_create_player :: proc (state: ^GameState) {
         state.player_id = player.id
         if os.exists("assets/models/character_pbsdf.glb") {
             player.asset = engine.register_asset_empty(&state.engineState, "iuno")
+        } else if os.exists("assets/models/base_player.glb") {
+            player.asset = engine.register_asset_empty(&state.engineState, "base_player")
         } else {
             player.asset = engine.register_asset_empty(&state.engineState, "cube")
         }
@@ -285,8 +307,8 @@ check_world_forge :: proc (state: ^GameState) {
                 defer delete(portalIds)
         
                 for portalIndex in 0..<len(portalIds) {
-                    portalId := portalIds[portalIndex]
-                    // world := get_world(&state.worldManager, portalId, false)
+                    worldID := portalIds[portalIndex]
+                    // world := get_world(&state.worldManager, worldID, false)
                     // if world == nil {
                     //     continue
                     // }
@@ -294,7 +316,7 @@ check_world_forge :: proc (state: ^GameState) {
                     portal.type = .PORTAL
                     portal.asset = portalAsset
                     portal.flags = engine.ENTITY_FLAG_NO_COLLISION
-                    portal.portalID = portalId
+                    portal.worldID = worldID
 
                     offset := vec3{ -22, 1.2, 0 }
                     offset *= entity.scale
@@ -335,25 +357,28 @@ check_world_forge :: proc (state: ^GameState) {
 
                 if dist < 1.2 {
 
-                    world := get_world(&state.worldManager, entity.portalID, false)
+                    world := get_world(&state.worldManager, entity.worldID, false)
                     if world != nil {
-                        if len(world.path) > 0 {
-                            res := sync_world(state.default_world_path, .SAVE_WORLD, state)
-                            if !res {
-                                // error printed
-                            } else {
-                                state.worldForgeEntityID = engine.INVALID_ENTITY_ID
-                                res := sync_world(world.path, .LOAD_WORLD, state)
-                                if !res {
-                                    // error printed
-                                } else {
-                                    state.default_world_path = world.path
-                                    try_create_player(state)
-                                    fmt.println("Loaded world", world.path)
+                        switch worldData in world.worldData {
+                            case World_Local:
+                                if len(worldData.path) > 0 {
+                                    res := sync_world(state.default_world_path, .SAVE_WORLD, state)
+                                    if !res {
+                                        // error printed
+                                    } else {
+                                        state.worldForgeEntityID = engine.INVALID_ENTITY_ID
+                                        res := sync_world(worldData.path, .LOAD_WORLD, state)
+                                        if !res {
+                                            // error printed
+                                        } else {
+                                            state.default_world_path = worldData.path
+                                            try_create_player(state)
+                                            fmt.println("Loaded world", worldData.path)
+                                        }
+                                    }
                                 }
-                            }
-                        } else {
-                            fmt.println("Cannot load server world (not implemented)", world.name, )
+                            case World_Remote:
+                                fmt.println("Cannot load server world (not implemented)", world.name)
                         }
                     }
                     break

@@ -17,6 +17,7 @@ mat4 :: glsl.mat4
 GameState :: struct {
     engineState: engine.EngineState,
     editor: Editor_State,
+    multiplayerState: MultiplayerState,
     keymap: engine.Input_KeyAction_Map,
 
     lastAutosaveTime: time.Time,
@@ -37,4 +38,7 @@ GameState :: struct {
     worldManager: WorldManager,
     worldForgeEntityID: engine.EntityID,
     hasGeneratedPortals: bool,
+
+    worldPath: string,
+    port: u16,
 }

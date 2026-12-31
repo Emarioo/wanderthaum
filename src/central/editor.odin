@@ -829,9 +829,9 @@ tick_editor :: proc (gameState: ^GameState) {
                             entity.asset = point.dataPoint.(^engine.Asset)
                             point.dataPoint = tmp
                         case .CREATE_OBJECT:
-                            entity.killed = true
+                            engine.set_killed_entity(entity, true)
                         case .DELETE_OBJECT:
-                            entity.killed = false
+                            engine.set_killed_entity(entity, false)
                     }
                 }
             }
@@ -863,9 +863,9 @@ tick_editor :: proc (gameState: ^GameState) {
                             entity.asset = point.dataPoint.(^engine.Asset)
                             point.dataPoint = tmp
                         case .CREATE_OBJECT:
-                            entity.killed = false
+                            engine.set_killed_entity(entity, false)
                         case .DELETE_OBJECT:
-                            entity.killed = true
+                            engine.set_killed_entity(entity, true)
                     }
                 }
                 editor.eventHistoryIndex += 1
@@ -939,7 +939,7 @@ render_editor :: proc (gameState: ^GameState) {
             if !engine.valid_entity(&gameState.engineState, entity) {
                 continue
             }
-            if entity.hidden {
+            if engine.is_hidden_entity(entity) {
                 continue
             }
 

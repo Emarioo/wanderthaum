@@ -59,8 +59,6 @@ WorldFormat_Entity :: struct {
 
     type: engine.EntityType,
     flags: u8,
-    hidden: bool,
-    killed: bool,
     assetID: u64,
 }
 
@@ -389,8 +387,6 @@ copy_entity_to_world :: proc (entity: ^engine.Entity, entityItem: ^WorldFormat_E
     entityItem.rot = entity.rot
     entityItem.vel = entity.vel
     entityItem.force = entity.force
-    entityItem.hidden = entity.hidden
-    entityItem.killed = entity.killed
     entityItem.type = entity.type
     entityItem.flags = entity.flags
     if entity.asset != nil {
@@ -412,8 +408,6 @@ copy_entity_to_game :: proc (entityItem: ^WorldFormat_Entity, entity: ^engine.En
     entity.rot = entityItem.rot
     entity.vel = entityItem.vel
     entity.force = entityItem.force
-    entity.hidden = entityItem.hidden
-    entity.killed = entityItem.killed
     entity.flags = entityItem.flags
     entity.type = entityItem.type
     entity.asset = nil

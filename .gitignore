@@ -40,6 +40,10 @@ int
 *.ilk
 *.exp
 *.pdb
+
 *.log
+*.dis
+*.sym
+*.dat
 
 __pycache__

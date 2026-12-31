@@ -18,18 +18,18 @@ import "./graphics/shaderc"
 FIXED_UPDATE_DELTA :: 1.0/60.0
 
 
-PortalID :: u64
-INVALID_PORTAL_ID : PortalID : 0
+WorldID :: u64
+INVALID_PORTAL_ID : WorldID : 0
 
 EntityID :: u64
 INVALID_ENTITY_ID : EntityID : 0
 
 EntityFlag :: u8
-ENTITY_FLAG_MOVABLE : EntityFlag : 1 << 0
-ENTITY_FLAG_GRAVITY : EntityFlag : 1 << 1
+ENTITY_FLAG_MOVABLE :      EntityFlag : 1 << 0
+ENTITY_FLAG_GRAVITY :      EntityFlag : 1 << 1
 ENTITY_FLAG_NO_COLLISION : EntityFlag : 1 << 2
-// ENTITY_FLAG_HIDDEN : EntityFlag : 1 << 3
-// ENTITY_FLAG_KILLED : EntityFlag : 1 << 4
+ENTITY_FLAG_HIDDEN :       EntityFlag : 1 << 3
+ENTITY_FLAG_KILLED :       EntityFlag : 1 << 4
 
 EntityType :: enum u16 {
     STATIC,
@@ -49,12 +49,12 @@ Entity :: struct {
 
     type: EntityType,
     flags: EntityFlag,
-    hidden: bool,
-    killed: bool,
     asset: ^Asset,
 
     lastTimeOnGround: time.Time, // only relevant for entities that can jump
-    portalID: PortalID, // only relevant for PORTAL entity
+
+    worldID: WorldID, // only relevant for PORTAL entity
+    worldPos: vec3,   // only relevant for PORTAL entity
 }
 
 Resource_Gate :: struct {
@@ -170,6 +170,26 @@ get_entity_by_index :: proc (state: ^EngineState, index: int) -> ^Entity {
     return xar.get_ptr(&state.entities, index)
 }
 
+is_hidden_entity :: proc (entity: ^Entity) -> bool {
+    return (entity.flags & ENTITY_FLAG_HIDDEN) != 0
+}
+is_killed_entity :: proc (entity: ^Entity) -> bool {
+    return (entity.flags & ENTITY_FLAG_KILLED) != 0
+}
+set_hidden_entity :: proc (entity: ^Entity, enabled: bool) {
+    if enabled {
+        entity.flags |= ENTITY_FLAG_HIDDEN
+    } else {
+        entity.flags &= ~ENTITY_FLAG_HIDDEN
+    }
+}
+set_killed_entity :: proc (entity: ^Entity, enabled: bool) {
+    if enabled {
+        entity.flags |= ENTITY_FLAG_KILLED
+    } else {
+        entity.flags &= ~ENTITY_FLAG_KILLED
+    }
+}
 is_movable_entity :: proc (entity: ^Entity) -> bool {
     return (entity.flags & ENTITY_FLAG_MOVABLE) != 0
 }
@@ -217,7 +237,7 @@ create_entity_from_id :: proc (state: ^EngineState, id: EntityID, loc := #caller
     if found {
         fmt.println("AHH!! ENTITY ALREADY EXISTS", id, loc)
         // We don't add entity to map.
-        entity.killed = true
+        set_killed_entity(entity, true)
         return entity
     }
 
@@ -241,8 +261,6 @@ copy_entity_data :: proc (state: ^EngineState, from: ^Entity, to: ^Entity) {
     to.scale = from.scale
     to.vel = from.vel
     to.force = from.force
-    to.hidden = from.hidden
-    to.killed = from.killed
     to.flags = from.flags
     to.type = from.type
     to.asset = from.asset
@@ -257,14 +275,14 @@ get_entity :: proc (state: ^EngineState, id: EntityID) -> ^Entity {
 }
 
 kill_entity :: proc (state: ^EngineState, entity: ^Entity) {
-    entity.killed = true
+    set_killed_entity(entity, true)
 }
 
 purge_entity :: proc (state: ^EngineState, entityIndex: u32) {
     entity := get_entity_by_index(state, cast(int)entityIndex)
     delete_key(&state.entity_id_map, entity.id)
     entity^ = {}
-    entity.killed = true
+    set_killed_entity(entity, true)
     append(&state.purged_entities, entityIndex)
 }
 
@@ -272,7 +290,7 @@ valid_entity :: proc (state: ^EngineState, entity: ^Entity) -> bool {
     if entity == nil {
         return false
     }
-    return !entity.killed
+    return !is_killed_entity(entity)
 }
 
 

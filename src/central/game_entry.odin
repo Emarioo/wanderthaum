@@ -159,7 +159,7 @@ handle_arguments :: proc (state: ^GameState, args: []string) {
         fmt.println("You cannot specify --server and --test")
     }
     if server_mode {
-        fmt.println("Server-mode at port ", port)
+        fmt.printfln("Server-mode at port %v (%v)", port, world_path)
         // @TODO Check if world was specified
     }
     if test_mode {
@@ -167,6 +167,8 @@ handle_arguments :: proc (state: ^GameState, args: []string) {
     }
 
     state.engineState.server_mode = server_mode
+    state.port = cast(u16)port
+    state.worldPath = world_path
 
     // @TODO If graphics backend doesn't exist, maybe vulkan doesnt exist
     //   but opengl does. Then we should do a good error here.
@@ -223,17 +225,17 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
                 offset := distance * -direction
                 // offset := distance * linalg.axis_from_quaternion_f32(state.lastPlayerCameraRot, vec3{0, 0, -1})
                 engine_state.render_state.camera_position = center_point + offset;
-                player.hidden = false
+                engine.set_hidden_entity(player, false)
             } else {
                 engine_state.render_state.camera_position = center_point
-                player.hidden = true
+                engine.set_hidden_entity(player, true)
             }
             // engine_state.render_state.camera_position += player.vel * engine_state.accDeltaTime
         }
     } else {
         engine_state.render_state.camera_position = state.editor.editorCamera_pos + state.editor.editorCamera_vel * engine_state.accDeltaTime
         if player != nil {
-            player.hidden = false
+            engine.set_hidden_entity(player, false)
         }
     }
     if state.editor.editorMode != .FIXED {
@@ -262,11 +264,11 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
         if !engine.valid_entity(&state.engineState, entity) {
             continue
         }
-        if entity.hidden || entity.type != .PORTAL {
+        if engine.is_hidden_entity(entity) || entity.type != .PORTAL {
             continue
         }
 
-        world := get_world(&state.worldManager, entity.portalID, false)
+        world := get_world(&state.worldManager, entity.worldID, false)
         if world == nil {
             continue
         }

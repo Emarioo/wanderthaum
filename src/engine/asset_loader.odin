@@ -12,6 +12,9 @@ import "./driver"
 import "./graphics"
 import stb_image "vendor:stb/image"
 
+AssetID :: u64
+INVALID_ASSET_ID : AssetID : 0
+
 AssetStatus :: enum {
     READY,
     FAILED,
@@ -27,7 +30,7 @@ AssetType :: enum {
 }
 
 Asset :: struct {
-    id:   u64,
+    id:   AssetID,
     name: string,
     path: string,
 
@@ -150,16 +153,27 @@ register_asset :: proc (state: ^EngineState, name: string, path: string, visual_
     switch filepath.ext(path) {
         case ".glsl":
             asset.type   = .SHADER
-            asset.status = .NEEDS_RENDER_PROCESSING
-            queue_push(&state.storage.render_queue, asset)
+            if state.server_mode {
+                // Server mode does NOT need shaders.
+                asset.status = .FAILED
+            } else {
+                asset.status = .NEEDS_RENDER_PROCESSING
+                queue_push(&state.storage.render_queue, asset)
+            }
         case ".glb":
             asset.type   = .MODEL
+            // Server mode DOES need collision boxes which come from models.
             asset.status = .NEEDS_MAIN_PROCESSING
             queue_push(&state.storage.main_queue, asset)
         case ".png":
             asset.type   = .TEXTURE
-            asset.status = .NEEDS_MAIN_PROCESSING
-            queue_push(&state.storage.main_queue, asset)
+            if state.server_mode {
+                // Server mode does NOT need textures.
+                asset.status = .FAILED
+            } else {
+                asset.status = .NEEDS_MAIN_PROCESSING
+                queue_push(&state.storage.main_queue, asset)
+            }
         case:
             fmt.println("Unknown asset type", path)
     }
@@ -345,8 +359,12 @@ process_asset_main :: proc (state: ^EngineState, asset: ^Asset) -> bool {
     }
     
     // @IMPORTANT At the moment all assets do render processing. move into switch when that's not the case
-    asset.status = .NEEDS_RENDER_PROCESSING
-    queue_push(&state.storage.render_queue, asset)
+    if state.server_mode {
+        asset.status = .READY
+    } else {
+        asset.status = .NEEDS_RENDER_PROCESSING
+        queue_push(&state.storage.render_queue, asset)
+    }
     return true
 }
 

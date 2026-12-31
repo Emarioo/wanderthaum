@@ -108,6 +108,7 @@ render_init_window :: proc (state: ^EngineState) {
         render.object_shader    = register_asset_from_store(state, "object_shader", "shaders/object.glsl", visual_only = true)
         render.object_wireframe_shader = register_asset_from_store(state, "object_wireframe_shader", "shaders/object_wireframe.glsl", visual_only = true)
         // render.wierdBlock_asset = register_asset_from_store(state, "block",         "models/block.glb")
+        render.char_asset       = register_asset_from_store(state, "base_player",   "models/base_player.glb")
         render.char_asset       = register_asset_from_store(state, "iuno",          "models/character_pbsdf.glb")
         render.cube_asset       = register_asset_from_store(state, "cube",          "models/cube.glb")
         render.font_asset       = register_asset_from_store(state, "font",          "fonts/consolas42.png", visual_only = true)
@@ -395,7 +396,7 @@ render_state :: proc (state: ^EngineState) {
             for i in 0..<get_entity_count(state) {
                 entity := get_entity_by_index(state, i)
 
-                if entity.hidden || entity.killed || entity.asset == nil {
+                if is_hidden_entity(entity) || is_killed_entity(entity) || entity.asset == nil {
                     continue
                 }
 
@@ -492,7 +493,7 @@ render_state :: proc (state: ^EngineState) {
                     for i in 0..<get_entity_count(state) {
                         entity := get_entity_by_index(state, i)
 
-                        if entity.hidden || entity.killed || entity.asset == nil {
+                        if is_hidden_entity(entity) || is_killed_entity(entity) || entity.asset == nil {
                             continue
                         }
 

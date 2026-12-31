@@ -26,6 +26,7 @@ start :: proc (fresh_lib_path: string) {
     exe_dir, err123       := os.get_executable_directory(context.allocator)
     if err123 != os.General_Error.None {
         fmt.printfln("Could not get executable directory %v", err123)
+        os.exit(1)
     }
 
     was_allocation: bool
@@ -35,18 +36,29 @@ start :: proc (fresh_lib_path: string) {
     // when game code is unloaded. We could move this to engine or game code if we wish.
     libraries: [dynamic]string
 
+    base_temp_dir, err53 := os.temp_directory(context.allocator)
+    if err53 != nil {
+        fmt.println("Could not get temporary directory (os.temp_directory)")
+        os.exit(1)
+    }
+    temp_dir, err52 := os.make_directory_temp(base_temp_dir, "wanderthaum_", context.allocator)
+    if err52 != nil {
+        fmt.printfln("Could not create temporary directory %v/%v", base_temp_dir, "wanderthaum_")
+        os.exit(1)
+    }
+
     temp_lib_path:      string
     tempfirst_lib_path: string
     err: runtime.Allocator_Error
     when ODIN_OS == .Linux {
-        temp_lib_path, err   = filepath.join([]string{ exe_dir, "/lib_gamecode.so"  })
-        tempfirst_lib_path, err  = filepath.join([]string{ exe_dir, "/lib_fgamecode.so"  })
+        temp_lib_path, err   = filepath.join([]string{ temp_dir, "/lib_gamecode.so"  })
+        tempfirst_lib_path, err  = filepath.join([]string{ temp_dir, "/lib_fgamecode.so"  })
         
         append(&libraries, "libglfw.so.3")
         append(&libraries, "libGL.so")
     } else {
-        temp_lib_path, err      = filepath.join([]string{ exe_dir, "/_gamecode.dll"  })
-        tempfirst_lib_path, err = filepath.join([]string{ exe_dir, "/_fgamecode.dll"  })
+        temp_lib_path, err      = filepath.join([]string{ temp_dir, "/_gamecode.dll"  })
+        tempfirst_lib_path, err = filepath.join([]string{ temp_dir, "/_fgamecode.dll"  })
 
         append(&libraries, "glfw3.dll")
         append(&libraries, "OpenGL32.dll")
@@ -237,33 +249,51 @@ thread_main :: proc (thread: ^thread.Thread) {
 }
 
 copy_file :: proc(src_path, dst_path: string) -> bool {
-    src, ok := os.open(src_path, os.O_RDONLY)
-    if ok != os.General_Error.None {
+    src, err := os.open(src_path, os.O_RDONLY)
+    if err != os.General_Error.None {
         fmt.printfln("Failed to open source file %v", src_path)
         return false
     }
     defer os.close(src)
 
+    fileSize: i64
+    fileSize, err = os.file_size(src)
+    if err != nil {
+        fmt.printfln("Failed to read file size, %v", dst_path)
+        return false
+    }
+
     dst: ^os.File
-    dst, ok = os.open(dst_path, os.O_CREATE | os.O_TRUNC | os.O_WRONLY, os.Permissions_All)
-    if ok != os.General_Error.None {
+    dst, err = os.open(dst_path, os.O_CREATE | os.O_TRUNC | os.O_WRONLY, os.Permissions_All)
+    if err != os.General_Error.None {
         fmt.printfln("Failed to create destination file %v", dst_path)
         return false
     }
     defer os.close(dst)
 
-    buf: [4096]u8
-    for {
-        bytes_read, read_ok := os.read(src, buf[:])
-        if bytes_read == 0 || read_ok != os.General_Error.None {
+    copiedBytes: int
+    buf:         [4096]u8
+    for cast(i64)copiedBytes < fileSize {
+        bytes_read, read_err := os.read(src, buf[:])
+        if read_err != os.General_Error.None {
+            fmt.printfln("Read failed %v", src_path)
+            return false
+        }
+        if bytes_read == 0 {
             break
         }
 
-        bytes_written, write_ok := os.write(dst, buf[:bytes_read])
-        if write_ok != os.General_Error.None {
-            fmt.printfln("Write failed %v", dst_path)
-            return false
+        off: int
+        for off < bytes_read {
+            bytes_written, write_err := os.write(dst, buf[off:bytes_read])
+            if write_err != os.General_Error.None {
+                fmt.printfln("Write failed %v", dst_path)
+                return false
+            }
+            off += bytes_written
         }
+
+        copiedBytes += bytes_read
     }
 
     return true
