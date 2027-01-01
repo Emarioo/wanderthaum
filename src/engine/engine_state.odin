@@ -7,7 +7,6 @@ import "core:math/linalg/glsl"
 import "core:math/linalg"
 import "core:sync"
 import "core:container/xar"
-// import "core:mem"
 import "base:runtime"
 import "core:mem/virtual"
 
@@ -167,7 +166,7 @@ engine_init :: proc (engineState: ^EngineState, port: u16, assets_path: string, 
     init_world_manager(engineState, userdata_path)
 
     if engineState.server_mode {
-        start_server(&engineState.multiplayerState, port)
+        start_server(&engineState.networkState, port)
     }
 }
 
@@ -312,6 +311,8 @@ hotreload_load :: proc (state: ^EngineState) {
             return
         }
     }
+
+    state.networkState.message_handler = message_handler
 }
 
 
@@ -324,6 +325,13 @@ hotreload_unload :: proc (state: ^EngineState) {
         if state.render_state.graphicsState.vulkanBackend.compiler != nil {
             shaderc.compiler_release(state.render_state.graphicsState.vulkanBackend.compiler)
         }
+    }
+
+    sync.atomic_store(&state.networkState.message_handler, nil)
+    for sync.atomic_load(&state.networkState.num_threads_in_handler) > 0 {
+        // @TODO Does odin have an intrinsics to tell CPU to run a little slower?
+        //   time.sleep is way too much. Windows will have us sleep forever (usually at least 1 ms).
+        fmt.println("Network threads are handling messages. Waiting...")
     }
 }
 

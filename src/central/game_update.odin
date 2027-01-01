@@ -21,12 +21,6 @@ GRAVITY :: -0.6
 
 game_init :: proc (state: ^GameState) {
 
-    if state.engineState.server_mode {
-        start_server(&state.multiplayerState, state.port)
-    } else {
-        connect_to_server(&state.multiplayerState, "127.0.0.1", state.port)
-    }
-
     assets_path := strings.concatenate({state.engineState.game_directory, "/assets"})
 
     // @TODO userdata folder is CWD but it should be $XDG_USER_RUNTIME/wanderthaum/userdata or whatever.
@@ -404,7 +398,16 @@ check_world_forge :: proc (state: ^GameState) {
                                     }
                                 }
                             case engine.World_Remote:
-                                fmt.println("Cannot load server world (not implemented)", world.name)
+                                fmt.println("Trying to connect", world.name, newWorldData)
+                                // @TODO Check if already connected.
+                                //    Do not connect if so.
+                                engine.connect_to_server(&state.engineState.networkState,
+                                    newWorldData.address,
+                                    newWorldData.port)
+
+                                // @TODO Call sync remote world.
+
+                                // fmt.println("Cannot load server world (not implemented)", world.name)
                         }
                     }
                     break

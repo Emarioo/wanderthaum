@@ -17,7 +17,6 @@ mat4 :: glsl.mat4
 GameState :: struct {
     engineState: engine.EngineState,
     editor: Editor_State,
-    multiplayerState: MultiplayerState,
     keymap: engine.Input_KeyAction_Map,
 
     lastAutosaveTime: time.Time,
