@@ -37,7 +37,6 @@ driver_event :: proc (event: driver.EventKind, event_data: ^driver.EventData, da
             game_state.engineState.game_directory = data.game_directory
             game_state.engineState.storage.game_directory = data.game_directory
 
-            game_state.engineState.startTime = time.now()
             game_init(game_state)
             
             if !game_state.engineState.server_mode {
@@ -209,7 +208,11 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
         state.lastPlayerCameraRot = player_rot
     }
 
-    player := engine.get_entity(engine_state, state.player_id)
+    world := engine.get_world(engine_state, state.activeWorldId)
+
+    player := engine.get_entity(engine_state, world, state.player_id)
+    engine.set_camera_worldId(&state.engineState, state.activeWorldId)
+
     if state.editor.editorMode == .NONE {
         if player != nil {
             center_point := compute_eye_position(player)
@@ -224,31 +227,31 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
                     -linalg.cos(state.lastPlayerCameraRot.y) * linalg.cos(state.lastPlayerCameraRot.x)}
                 offset := distance * -direction
                 // offset := distance * linalg.axis_from_quaternion_f32(state.lastPlayerCameraRot, vec3{0, 0, -1})
-                engine_state.render_state.camera_position = center_point + offset;
+                engine_state.render_state.camera.position = center_point + offset;
                 engine.set_hidden_entity(player, false)
             } else {
-                engine_state.render_state.camera_position = center_point
+                engine_state.render_state.camera.position = center_point
                 engine.set_hidden_entity(player, true)
             }
-            // engine_state.render_state.camera_position += player.vel * engine_state.accDeltaTime
+            // engine_state.render_state.camera.position += player.vel * engine_state.accDeltaTime
         }
     } else {
-        engine_state.render_state.camera_position = state.editor.editorCamera_pos + state.editor.editorCamera_vel * engine_state.accDeltaTime
+        engine_state.render_state.camera.position = state.editor.editorCamera_pos + state.editor.editorCamera_vel * engine_state.accDeltaTime
         if player != nil {
             engine.set_hidden_entity(player, false)
         }
     }
     if state.editor.editorMode != .FIXED {
-        engine_state.render_state.camera_rotation = engine_state.render_state.input_rotation
+        engine_state.render_state.camera.rotation = engine_state.render_state.input_rotation
     } else {
-        engine_state.render_state.camera_rotation = state.editor.editorCamera_rot
+        engine_state.render_state.camera.rotation = state.editor.editorCamera_rot
     }
     
     render_editor(state)
 
     // @TODO World forge specific logic. Move elsewhere
     if state.create_world_btn_id != engine.INVALID_ENTITY_ID {
-        entity := engine.get_entity(&state.engineState, state.create_world_btn_id)
+        entity := engine.get_entity(&state.engineState, world, state.create_world_btn_id)
         if entity != nil {
             pos := entity.pos + vec3{0.0,0.1,0.0}
             size: f32 = 0.13
@@ -259,8 +262,8 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
 
     // Render billboard for portals
 
-    for ei in 0..<engine.get_entity_count(&state.engineState) {
-        entity := engine.get_entity_by_index(&state.engineState, ei)
+    for ei in 0..<engine.get_entity_count(&state.engineState, world) {
+        entity := engine.get_entity_by_index(&state.engineState, world, ei)
         if !engine.valid_entity(&state.engineState, entity) {
             continue
         }
@@ -268,7 +271,7 @@ tick_render :: proc (state: ^GameState, thread_type: driver.ThreadType) {
             continue
         }
 
-        world := get_world(&state.worldManager, entity.worldID, false)
+        world := engine.get_world(&state.engineState.worldManager, entity.worldID)
         if world == nil {
             continue
         }
@@ -302,7 +305,7 @@ tick_worker :: proc (state: ^GameState, thread_type: driver.ThreadType) {
             }
         }
 
-        events = util.watcher_poll(&state.worldManager.userdata_watcher)
+        events = util.watcher_poll(&state.engineState.worldManager.userdata_watcher)
         for e in events {
             fmt.printfln("%v", e)
 
@@ -313,7 +316,7 @@ tick_worker :: proc (state: ^GameState, thread_type: driver.ThreadType) {
             // If Player externally adds a new world (which they downloaded from internet or
             // they added a world they manually used ass backup or something) then we
             // want to detect and refresh.
-            refresh_world_manager(&state.worldManager)
+            engine.refresh_world_manager(&state.engineState.worldManager)
         }
     }
 
@@ -354,7 +357,7 @@ tick :: proc (state: ^GameState) {
         update_state(state)
         engine_state.current_tick += 1
     }
-    // state.render_state.camera_position += {5 * state.delta,0, 5 * state.delta}
+    // state.render_state.camera.position += {5 * state.delta,0, 5 * state.delta}
 
     // if state.current_tick % 60 == 0 {
     //     fmt.printfln("fps %v", 1/state.delta)

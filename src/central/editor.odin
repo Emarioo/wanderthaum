@@ -255,11 +255,13 @@ average_object_pos :: proc (gameState: ^GameState) -> vec3 {
         return {}
     }
 
+    world := engine.get_world(&gameState.engineState, gameState.activeWorldId)
+
     entity_count := 0
     pos: vec3
     for i in 0..<len(editor.selectedObjects) {
         id := editor.selectedObjects[i]
-        entity := engine.get_entity(&gameState.engineState, id)
+        entity := engine.get_entity(&gameState.engineState, world, id)
         // if !valid_entity(&gameState.engineState, entity) {
         //     continue
         // }
@@ -273,7 +275,9 @@ tick_editor :: proc (gameState: ^GameState) {
     editor := &gameState.editor
     actor := &gameState.engineState.inputState.actors[0]
 
-    player := engine.get_entity(&gameState.engineState, gameState.player_id)
+    world := engine.get_world(&gameState.engineState, gameState.activeWorldId)
+
+    player := engine.get_entity(&gameState.engineState, world, gameState.player_id)
 
     prev_mode := editor.editorMode
 
@@ -342,7 +346,7 @@ tick_editor :: proc (gameState: ^GameState) {
         currentAsset: ^engine.Asset = nil
         if len(editor.selectedObjects) > 0 {
             id := editor.selectedObjects[len(editor.selectedObjects)-1]
-            entity := engine.get_entity(&gameState.engineState, id)
+            entity := engine.get_entity(&gameState.engineState, world, id)
             currentAsset = entity.asset
         }
 
@@ -368,12 +372,12 @@ tick_editor :: proc (gameState: ^GameState) {
 
         for i in 0..<len(editor.selectedObjects) {
             id := editor.selectedObjects[i]
-            entity := engine.get_entity(&gameState.engineState, id)
+            entity := engine.get_entity(&gameState.engineState, world, id)
             if !engine.valid_entity(&gameState.engineState, entity) {
                 continue
             }
             
-            new_entity := engine.create_entity(&gameState.engineState)
+            new_entity := engine.create_entity(&gameState.engineState, world)
             engine.copy_entity_data(&gameState.engineState, entity, new_entity)
 
             push_event_empty(gameState, cast(u64)new_entity.id)
@@ -396,7 +400,7 @@ tick_editor :: proc (gameState: ^GameState) {
 
             for i in 0..<len(editor.selectedObjects) {
                 id := editor.selectedObjects[i]
-                entity := engine.get_entity(&gameState.engineState, id)
+                entity := engine.get_entity(&gameState.engineState, world, id)
                 if !engine.valid_entity(&gameState.engineState, entity) {
                     continue
                 }
@@ -421,7 +425,7 @@ tick_editor :: proc (gameState: ^GameState) {
                 if !isKeyDown(actor, .EDITOR_APPEND_SELECT) && pressed {
                     for i in 0..<len(editor.selectedObjects) {
                         id := editor.selectedObjects[i]
-                        entity := engine.get_entity(&gameState.engineState, id)
+                        entity := engine.get_entity(&gameState.engineState, world, id)
                         if !engine.valid_entity(&gameState.engineState, entity) {
                             continue
                         }
@@ -441,8 +445,8 @@ tick_editor :: proc (gameState: ^GameState) {
                     closest_entity: ^engine.Entity = nil
                     closest_distance: f32 = 99999.0
 
-                    for ei in 0..<engine.get_entity_count(&gameState.engineState) {
-                        entity := engine.get_entity_by_index(&gameState.engineState, ei)
+                    for ei in 0..<engine.get_entity_count(&gameState.engineState, world) {
+                        entity := engine.get_entity_by_index(&gameState.engineState, world, ei)
                         if !engine.valid_entity(&gameState.engineState, entity) {
                             continue
                         }
@@ -540,7 +544,7 @@ tick_editor :: proc (gameState: ^GameState) {
                     if (len(editor.latestEvent.affectedObjects) == 0 && glsl.length(move_diff) > 0.001) {
                         for i in 0..<len(editor.selectedObjects) {
                             id := editor.selectedObjects[i]
-                            entity := engine.get_entity(&gameState.engineState, id)
+                            entity := engine.get_entity(&gameState.engineState, world, id)
                             if !engine.valid_entity(&gameState.engineState, entity) {
                                 continue
                             }
@@ -550,7 +554,7 @@ tick_editor :: proc (gameState: ^GameState) {
 
                     for i in 0..<len(editor.selectedObjects) {
                         id := editor.selectedObjects[i]
-                        entity := engine.get_entity(&gameState.engineState, id)
+                        entity := engine.get_entity(&gameState.engineState, world, id)
                         if !engine.valid_entity(&gameState.engineState, entity) {
                             continue
                         }
@@ -621,7 +625,7 @@ tick_editor :: proc (gameState: ^GameState) {
                     if (len(editor.latestEvent.affectedObjects) == 0 && angle > 0.001) {
                         for i in 0..<len(editor.selectedObjects) {
                             id := editor.selectedObjects[i]
-                            entity := engine.get_entity(&gameState.engineState, id)
+                            entity := engine.get_entity(&gameState.engineState, world, id)
                             if !engine.valid_entity(&gameState.engineState, entity) {
                                 continue
                             }
@@ -633,7 +637,7 @@ tick_editor :: proc (gameState: ^GameState) {
 
                     for i in 0..<len(editor.selectedObjects) {
                         id := editor.selectedObjects[i]
-                        entity := engine.get_entity(&gameState.engineState, id)
+                        entity := engine.get_entity(&gameState.engineState, world, id)
                         if !engine.valid_entity(&gameState.engineState, entity) {
                             continue
                         }
@@ -688,7 +692,7 @@ tick_editor :: proc (gameState: ^GameState) {
                     if (len(editor.latestEvent.affectedObjects) == 0 && glsl.length(move_diff) > 0.001) {
                         for i in 0..<len(editor.selectedObjects) {
                             id := editor.selectedObjects[i]
-                            entity := engine.get_entity(&gameState.engineState, id)
+                            entity := engine.get_entity(&gameState.engineState, world, id)
                             if !engine.valid_entity(&gameState.engineState, entity) {
                                 continue
                             }
@@ -717,7 +721,7 @@ tick_editor :: proc (gameState: ^GameState) {
 
                     for i in 0..<len(editor.selectedObjects) {
                         id := editor.selectedObjects[i]
-                        entity := engine.get_entity(&gameState.engineState, id)
+                        entity := engine.get_entity(&gameState.engineState, world, id)
                         if !engine.valid_entity(&gameState.engineState, entity) {
                             continue
                         }
@@ -739,7 +743,7 @@ tick_editor :: proc (gameState: ^GameState) {
             if (len(editor.latestEvent.affectedObjects) == 0 && scroll != 0) {
                 for i in 0..<len(editor.selectedObjects) {
                     id := editor.selectedObjects[i]
-                    entity := engine.get_entity(&gameState.engineState, id)
+                    entity := engine.get_entity(&gameState.engineState, world, id)
                     if !engine.valid_entity(&gameState.engineState, entity) {
                         continue
                     }
@@ -753,7 +757,7 @@ tick_editor :: proc (gameState: ^GameState) {
             editor.asset_index = cast(int)math.floor(editor.asset_index_f32)
             asset := editor.assetsToPick[editor.asset_index]
             for ei in editor.selectedObjects {
-                entity := engine.get_entity(&gameState.engineState, ei)
+                entity := engine.get_entity(&gameState.engineState, world, ei)
                 if !engine.valid_entity(&gameState.engineState, entity) {
                     continue
                 }
@@ -768,7 +772,7 @@ tick_editor :: proc (gameState: ^GameState) {
 
             begin_event(gameState, .CREATE_OBJECT)
             
-            entity := engine.create_entity(&gameState.engineState)
+            entity := engine.create_entity(&gameState.engineState, world)
             entity.asset = gameState.engineState.render_state.cube_asset
 
             look_mat := glsl.mat4Rotate(vec3{0,1,0}, editor.editorCamera_rot.y) *
@@ -794,7 +798,7 @@ tick_editor :: proc (gameState: ^GameState) {
 
             for i in 0..<len(editor.selectedObjects) {
                 id := editor.selectedObjects[i]
-                entity := engine.get_entity(&gameState.engineState, id)
+                entity := engine.get_entity(&gameState.engineState, world, id)
                 if !engine.valid_entity(&gameState.engineState, entity) {
                     continue
                 }
@@ -810,7 +814,7 @@ tick_editor :: proc (gameState: ^GameState) {
                 lastEvent := &editor.eventHistory[editor.eventHistoryIndex]
                 for i in 0..<len(lastEvent.affectedObjects) {
                     point := &lastEvent.affectedObjects[i]
-                    entity := engine.get_entity(&gameState.engineState, point.entityID)
+                    entity := engine.get_entity(&gameState.engineState, world, point.entityID)
                     #partial switch lastEvent.eventType {
                         case .MOVE_OBJECT:
                             tmp := entity.pos
@@ -844,7 +848,7 @@ tick_editor :: proc (gameState: ^GameState) {
                 lastEvent := &editor.eventHistory[editor.eventHistoryIndex]
                 for i in 0..<len(lastEvent.affectedObjects) {
                     point := &lastEvent.affectedObjects[i]
-                    entity := engine.get_entity(&gameState.engineState, point.entityID)
+                    entity := engine.get_entity(&gameState.engineState, world, point.entityID)
                     #partial switch lastEvent.eventType {
                         case .MOVE_OBJECT:
                             tmp := entity.pos
@@ -886,7 +890,7 @@ render_editor :: proc (gameState: ^GameState) {
     // Lines and axis for cube and resize things
 
 
-
+    world := engine.get_world(&gameState.engineState, gameState.activeWorldId)
 
 
 
@@ -896,7 +900,7 @@ render_editor :: proc (gameState: ^GameState) {
         
         for i in 0..<len(editor.selectedObjects) {
             id := editor.selectedObjects[i]
-            entity := engine.get_entity(&gameState.engineState, id)
+            entity := engine.get_entity(&gameState.engineState, world, id)
             if !engine.valid_entity(&gameState.engineState, entity) {
                 continue
             }
@@ -934,8 +938,8 @@ render_editor :: proc (gameState: ^GameState) {
     if editor.enabledHitboxes {
         hitbox_color: vec3 = {1.0, 0.8, 0.1}
         
-        for ei in 0..<engine.get_entity_count(&gameState.engineState) {
-            entity := engine.get_entity_by_index(&gameState.engineState, ei)
+        for ei in 0..<engine.get_entity_count(&gameState.engineState, world) {
+            entity := engine.get_entity_by_index(&gameState.engineState, world, ei)
             if !engine.valid_entity(&gameState.engineState, entity) {
                 continue
             }

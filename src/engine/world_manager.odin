@@ -2,24 +2,33 @@
 
     World manager is a great name!
 
-    The purpose of the world manager is to provide a way to list, fetch, create worlds and
-    get their properties. Closely related to *The World Forge*.
-    
-    It knows which worlds are servers and which are local saves. 
+    The code here keeps track of which worlds are available, where they are (local on disk or remote from a server).
+    The rest of the game/engine can fetch all worlds, get some info about them, create new worlds.
 
+    Each world has entities which are simulated unless the world is idle. A world is usually idle when no camera is in it.
+    
+    Game specific code is not here. For example Wanderthaum has a world called *The World Forge*. It is also just a world.
+    What is special about it is that it has portals to other worlds (worlds in the save folder).
+
+    Save folder is not implement in the world manager. The game needs to tell it where local worlds exist and refresh
+    them if the save folder is modified.
 */
 
-package central;
+package engine;
 
 import "core:os"
 import "core:strings"
 import "core:fmt"
 import "core:sync"
 import "core:math/rand"
-import "../engine/util"
-import "../engine"
 import "core:container/xar"
+import "core:mem/virtual"
 
+import "./util"
+
+
+WorldID :: u64
+INVALID_WORLD_ID : WorldID : 0
 
 World_Local :: struct {
     path: string,
@@ -31,39 +40,36 @@ World_Remote :: struct {
 }
 
 World :: struct {
-    name: string,
-    id:   engine.WorldID,
+    name:   string,
+    id:     WorldID,
+    marked: bool,
 
     worldData: union {
         World_Local,
         World_Remote,
     },
 
-    marked: bool,
+    entities: xar.Array(Entity, 10),
+    entity_id_map: map[EntityID]^Entity,
+    purged_entities: [dynamic]u32,
+
+    entities_arena: virtual.Arena,
 }
 
 WorldManager :: struct {
 
     worlds: xar.Array(World, 10),
-    world_id_map: map[engine.WorldID]^World,
+    world_id_map: map[WorldID]^World,
+    mutex: sync.Mutex,
 
+    // @TODO THIS IS GAME SPECIFIC
     saveFolder: string,
     userdata_watcher: util.Watcher,
-    mutex: sync.Mutex,
 }
 
 
-get_world :: proc (worldManager: ^WorldManager, worldID: engine.WorldID, has_mutex: bool) -> ^World {
-
-    if !has_mutex {
-        sync.mutex_lock(&worldManager.mutex)
-    }
-    defer if !has_mutex {
-        sync.mutex_unlock(&worldManager.mutex)
-    }
-
-
-    world, found := worldManager.world_id_map[worldID]
+get_world_unsafe :: proc (worldManager: ^WorldManager, worldId: WorldID) -> ^World {
+    world, found := worldManager.world_id_map[worldId]
     if found {
         return world
     } else {
@@ -71,55 +77,91 @@ get_world :: proc (worldManager: ^WorldManager, worldID: engine.WorldID, has_mut
     }
 }
 
-add_local_world :: proc (worldManager: ^WorldManager, name: string, path: string, has_mutex: bool) -> (engine.WorldID, ^World) {
+get_world :: proc { get_world_e, get_world_w }
 
-    if !has_mutex {
-        sync.mutex_lock(&worldManager.mutex)
+get_world_e :: #force_inline proc (engineState: ^EngineState, worldId: WorldID) -> ^World {
+    return get_world_w(&engineState.worldManager, worldId)
+}
+
+get_world_w :: proc (worldManager: ^WorldManager, worldId: WorldID) -> ^World {
+    sync.mutex_lock(&worldManager.mutex)
+    defer sync.mutex_unlock(&worldManager.mutex)
+
+    return get_world_unsafe(worldManager, worldId)
+}
+
+init_world :: proc (world: ^World) {
+    err := virtual.arena_init_growing(&world.entities_arena)
+    if err != nil {
+        fmt.println("Could not init arena!")
+        return
     }
-    defer if !has_mutex { sync.mutex_unlock(&worldManager.mutex) }
+    xar.init(&world.entities, virtual.arena_allocator(&world.entities_arena))
+}
 
-    id := cast(engine.WorldID)rand.uint64()
+// Always returns a result unless something seriously failed
+add_local_world_unsafe :: proc (worldManager: ^WorldManager, name: string, path: string) -> (WorldID, ^World) {
+    id := cast(WorldID)rand.uint64()
     world_obj: World
     world_obj.name = name
     world_obj.worldData = World_Local { path = path }
 
     world, err := xar.append_and_get_ptr(&worldManager.worlds, world_obj)
     if err != nil {
-        return engine.INVALID_PORTAL_ID, nil
+        fmt.eprintfln("add_local_world(..., %v, %v), could not add world", name, path)
+        panic("xar.append_and_get_ptr, out of memory?")
     }
     worldManager.world_id_map[id] = world
+
+    init_world(world)
+
     return id, world
 }
+add_local_world :: proc (worldManager: ^WorldManager, name: string, path: string) -> (WorldID, ^World) {
+    sync.mutex_lock(&worldManager.mutex)
+    defer sync.mutex_unlock(&worldManager.mutex)
 
-add_remote_world :: proc (worldManager: ^WorldManager, name: string, address: string, port: u16, has_mutex: bool) -> (engine.WorldID, ^World) {
+    return add_local_world_unsafe(worldManager, name, path)
+}
 
-    if !has_mutex {
-        sync.mutex_lock(&worldManager.mutex)
-    }
-    defer if !has_mutex { sync.mutex_unlock(&worldManager.mutex) }
-
-    id := cast(engine.WorldID)rand.uint64()
+// Always returns a result unless something seriously failed
+add_remote_world_unsafe :: proc (worldManager: ^WorldManager, name: string, address: string, port: u16) -> (WorldID, ^World) {
+    id := cast(WorldID)rand.uint64()
     world_obj: World
     world_obj.name = name
     world_obj.worldData = World_Remote { address = address, port = port }
 
     world, err := xar.append_and_get_ptr(&worldManager.worlds, world_obj)
     if err != nil {
-        return engine.INVALID_PORTAL_ID, nil
+        fmt.eprintfln("add_remote_world(..., %v, %v, %v), could not add world", name, address, port)
+        panic("xar.append_and_get_ptr, out of memory?")
     }
     worldManager.world_id_map[id] = world
+
+    init_world(world)
+
     return id, world
 }
+add_remote_world :: proc (worldManager: ^WorldManager, name: string, address: string, port: u16) -> (WorldID, ^World) {
+    sync.mutex_lock(&worldManager.mutex)
+    defer sync.mutex_unlock(&worldManager.mutex)
 
-get_list_of_portal_ids :: proc (worldManager: ^WorldManager) -> [dynamic]engine.WorldID {
-    portalIds: [dynamic]engine.WorldID
-    for key, value in worldManager.world_id_map {
-        append(&portalIds, key)
-    }
-    return portalIds
+    return add_remote_world_unsafe(worldManager, name, address, port)
 }
 
-init_world_manager :: proc (worldManager: ^WorldManager) {
+get_list_of_world_ids :: proc (worldManager: ^WorldManager) -> [dynamic]WorldID {
+    worldIds: [dynamic]WorldID
+    for key, value in worldManager.world_id_map {
+        append(&worldIds, key)
+    }
+    return worldIds
+}
+
+init_world_manager :: proc (worldManager: ^WorldManager, userdata_path: string) {
+
+    worldManager.saveFolder = strings.concatenate({userdata_path, string("/saves")})
+    util.watcher_init(&worldManager.userdata_watcher, userdata_path)
+
     if !os.is_directory(worldManager.saveFolder) {
         err := os.make_directory_all(worldManager.saveFolder)
         if err != nil {
@@ -135,6 +177,7 @@ init_world_manager :: proc (worldManager: ^WorldManager) {
     refresh_world_manager(worldManager)
 }
 
+// @TODO THIS SHOULD BE MOVED TO GAME SPECIFIC CODE.
 refresh_world_manager :: proc (worldManager: ^WorldManager) {
     
     sync.mutex_lock(&worldManager.mutex)
@@ -171,7 +214,7 @@ refresh_world_manager :: proc (worldManager: ^WorldManager) {
 
         world_file := strings.concatenate({entry.fullpath, "/world.wth"})
 
-        foundPortalId: engine.WorldID = engine.INVALID_PORTAL_ID
+        foundPortalId: WorldID = INVALID_WORLD_ID
         foundWorld:    ^World
 
         for key, value in worldManager.world_id_map {
@@ -194,7 +237,7 @@ refresh_world_manager :: proc (worldManager: ^WorldManager) {
 
         if foundWorld == nil {
             if os.exists(world_file) {
-                _, world := add_local_world(worldManager, entry.name, world_file, true)
+                _, world := add_local_world_unsafe(worldManager, entry.name, world_file)
                 world.marked = true
             } else if os.is_directory(entry.fullpath) {
                 fmt.printfln("WARNING: Folder %v has no world.wth!", entry.fullpath)
@@ -204,7 +247,7 @@ refresh_world_manager :: proc (worldManager: ^WorldManager) {
 
     for entry in servers {
 
-        foundPortalId: engine.WorldID = engine.INVALID_PORTAL_ID
+        foundPortalId: WorldID = INVALID_WORLD_ID
         foundWorld:    ^World
 
         for key, value in worldManager.world_id_map {
@@ -227,7 +270,7 @@ refresh_world_manager :: proc (worldManager: ^WorldManager) {
         }
 
         if foundWorld == nil {
-            _, world := add_remote_world(worldManager, entry.name, entry.address, entry.port, true)
+            _, world := add_remote_world_unsafe(worldManager, entry.name, entry.address, entry.port)
             world.marked = true
         }
     }
@@ -481,4 +524,3 @@ match_int :: proc (data: []u8, inout_head: ^int) -> (int, bool) {
     inout_head^ = head
     return accumulator, true;
 }
-

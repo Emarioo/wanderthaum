@@ -32,10 +32,10 @@ GameState :: struct {
     thirdPersonDistance: f32,
     lastPlayerCameraRot: vec3,
     player_id: engine.EntityID,
+    activeWorldId: engine.WorldID,
 
     create_world_btn_id: engine.EntityID,
 
-    worldManager: WorldManager,
     worldForgeEntityID: engine.EntityID,
     hasGeneratedPortals: bool,
 

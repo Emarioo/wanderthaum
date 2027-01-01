@@ -8,7 +8,7 @@
        We do not want the user to loose progress.
 */
 
-package central
+package engine
 
 import "core:fmt"
 import "core:os"
@@ -19,8 +19,6 @@ import "core:math/linalg/glsl"
 import "base:intrinsics"
 import "core:strings"
 import "core:c"
-
-import "../engine"
 
 WorldFormat_Header :: struct {
     magic:          [4]u8, // "WTHB" (binary) or "WTHT" (text)
@@ -57,7 +55,7 @@ WorldFormat_Entity :: struct {
     vel: vec3,
     force: vec3,
 
-    type: engine.EntityType,
+    type: EntityType,
     flags: u8,
     assetID: u64,
 }
@@ -73,28 +71,20 @@ WorldFormat_Asset :: struct {
     name: [64]u8, // @TODO Handle dynamic string?
 }
 
-
-
 World_Operation :: enum {
     SAVE_WORLD,
     LOAD_WORLD,
 }
 
-
 WorldFormat_State :: struct {
-    file: ^os.File,
-    gameState: ^GameState,
-    path: string,
+    file:        ^os.File,
+    path:        string,
+    engineState: ^EngineState,
+    world:       ^World,
 }
 
 
-// saveAsText : bool = true
-
-// set_save_world_text_mode :: proc (enabled: bool) {
-//     saveAsText = enabled
-// }
-
-sync_world :: proc (path: string, operation: World_Operation, gameState: ^GameState) -> bool {
+sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, operation: World_Operation) -> bool {
     err: os.Error
     file: ^os.File
     readBytes: int
@@ -128,7 +118,8 @@ sync_world :: proc (path: string, operation: World_Operation, gameState: ^GameSt
         
         formatState: WorldFormat_State
         formatState.file = file
-        formatState.gameState = gameState
+        formatState.engineState = engineState
+        formatState.world = world
         formatState.path = path
 
         read_offset : int = 0
@@ -180,7 +171,7 @@ sync_world :: proc (path: string, operation: World_Operation, gameState: ^GameSt
         //   Maybe this is the proper way because we want to clear and refresh previous state completely.
         //   We don't want to kill and have background things happening. Since when we saved the entities
         //   we didn't kill it and don't expect background things to happen.
-        engine.entity_clear(&gameState.engineState)
+        entity_clear(engineState, world)
 
         for ai in 0..<entityArray.entity_count {
             entityItem: WorldFormat_Entity
@@ -188,23 +179,23 @@ sync_world :: proc (path: string, operation: World_Operation, gameState: ^GameSt
             read_offset += size_of(entityItem)
             // fmt.println(entityItem)
 
-            prev_entity := engine.get_entity(&gameState.engineState, entityItem.id)
+            prev_entity := get_entity(engineState, world, entityItem.id)
             entity_id   := entityItem.id
             if prev_entity != nil {
                 entity_id = rand.uint64()
                 fmt.println("DUPLICATE! ", ai, entityItem)
             }
 
-            entity := engine.create_entity_from_id(&gameState.engineState, entityItem.id)
+            entity := create_entity_from_id(engineState, world, entityItem.id)
             copy_entity_to_game(&entityItem, entity)
             assetName, exists := assetMap[entityItem.assetID]
             if exists {
-                asset, exists := gameState.engineState.storage.assets_by_name[assetName]
+                asset, exists := engineState.storage.assets_by_name[assetName]
                 if exists {
                     entity.asset = asset
                 } else {
                     // create dummy asset, later when registering it we "fill it"
-                    asset = engine.register_asset_empty(&gameState.engineState, assetName)
+                    asset = register_asset_empty(engineState, assetName)
                     entity.asset = asset
                 }
             }
@@ -234,7 +225,8 @@ sync_world :: proc (path: string, operation: World_Operation, gameState: ^GameSt
 
         formatState: WorldFormat_State
         formatState.file = file
-        formatState.gameState = gameState
+        formatState.engineState = engineState
+        formatState.world = world
         formatState.path = path
 
         write_offset : int = 0
@@ -267,7 +259,7 @@ sync_world :: proc (path: string, operation: World_Operation, gameState: ^GameSt
         write_offset = size_of(header) + 2 * size_of(tocEntry_asset)
 
         assetArray: WorldFormat_TOC_AssetArray
-        assetArray.asset_count = cast(u32) len(gameState.engineState.storage.assets_by_name)
+        assetArray.asset_count = cast(u32) len(engineState.storage.assets_by_name)
         assetArray.asset_offset = cast(u64)(write_offset + size_of(assetArray))
         
         tocEntry_asset.offset = cast(u64)write_offset
@@ -275,7 +267,7 @@ sync_world :: proc (path: string, operation: World_Operation, gameState: ^GameSt
         write_offset += size_of(assetArray)
         // fmt.println(assetArray)
 
-        for name, asset in gameState.engineState.storage.assets_by_name {
+        for name, asset in engineState.storage.assets_by_name {
             assetItem: WorldFormat_Asset
             assetItem.id = asset.id
             assetItem.name = {}
@@ -288,7 +280,7 @@ sync_world :: proc (path: string, operation: World_Operation, gameState: ^GameSt
         }
         
         entityArray: WorldFormat_TOC_EntityArray
-        entityArray.entity_count = cast(u32) engine.get_entity_count(&gameState.engineState)
+        entityArray.entity_count = cast(u32) get_entity_count(engineState, world)
         entityArray.entity_offset = cast(u64)(write_offset + size_of(entityArray))
 
         tocEntry_entity.offset = cast(u64)write_offset
@@ -297,10 +289,10 @@ sync_world :: proc (path: string, operation: World_Operation, gameState: ^GameSt
         // fmt.println(entityArray)
 
         
-        for ei in 0..<engine.get_entity_count(&gameState.engineState) {
-            entity := engine.get_entity_by_index(&gameState.engineState, ei)
+        for ei in 0..<get_entity_count(engineState, world) {
+            entity := get_entity_by_index(engineState, world, ei)
 
-            if !engine.valid_entity(&gameState.engineState, entity) {
+            if !valid_entity(engineState, entity) {
                 // This means we can't do undo operations of deleted entities.
                 continue
             }
@@ -380,7 +372,7 @@ read_bytes :: proc (state: ^WorldFormat_State, offset: int, bytes: []byte, loc :
     return true
 }
 
-copy_entity_to_world :: proc (entity: ^engine.Entity, entityItem: ^WorldFormat_Entity) {
+copy_entity_to_world :: proc (entity: ^Entity, entityItem: ^WorldFormat_Entity) {
     entityItem.id = entity.id
     entityItem.pos = entity.pos
     entityItem.scale = entity.scale
@@ -402,7 +394,7 @@ is_valid_quaternion :: proc(q: glsl.quat) -> bool {
     return len_sq > 0.000001 && abs(len_sq - 1.0) < 0.001
 }
 
-copy_entity_to_game :: proc (entityItem: ^WorldFormat_Entity, entity: ^engine.Entity) {
+copy_entity_to_game :: proc (entityItem: ^WorldFormat_Entity, entity: ^Entity) {
     entity.pos = entityItem.pos
     entity.scale = entityItem.scale
     entity.rot = entityItem.rot

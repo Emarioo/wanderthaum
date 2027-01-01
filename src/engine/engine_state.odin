@@ -18,12 +18,11 @@ import "./graphics/shaderc"
 FIXED_UPDATE_DELTA :: 1.0/60.0
 
 
-WorldID :: u64
-INVALID_PORTAL_ID : WorldID : 0
 
 EntityID :: u64
 INVALID_ENTITY_ID : EntityID : 0
 
+// @TODO Use bitset.
 EntityFlag :: u8
 ENTITY_FLAG_MOVABLE :      EntityFlag : 1 << 0
 ENTITY_FLAG_GRAVITY :      EntityFlag : 1 << 1
@@ -57,6 +56,12 @@ Entity :: struct {
     worldPos: vec3,   // only relevant for PORTAL entity
 }
 
+Camera :: struct {
+    position: vec3,
+    rotation: vec3,
+    worldId:  WorldID,
+}
+
 Resource_Gate :: struct {
     switching: bool,
     active:    u32,
@@ -65,11 +70,7 @@ Resource_Gate :: struct {
 
 EngineState :: struct {
 
-    entities: xar.Array(Entity, 10),
-    entity_id_map: map[EntityID]^Entity,
-    purged_entities: [dynamic]u32,
-
-    world_arena: virtual.Arena,
+    worldManager: WorldManager,
 
     startTime:    time.Time,
     lastTime:     time.Time,
@@ -85,6 +86,15 @@ EngineState :: struct {
     storage: AssetStorage,
 
     running: bool,
+
+    game_directory: string,
+
+    server_mode: bool,
+
+    //
+    // RENDERING
+    //
+
     has_init_render: bool,
 
     reset_opengl_globals: bool,
@@ -103,9 +113,6 @@ EngineState :: struct {
 
     switchingBackend_gate: Resource_Gate,
 
-    game_directory: string,
-
-    server_mode: bool,
 
 
 }
@@ -149,25 +156,22 @@ resource_end_switch :: proc(gate: ^Resource_Gate) {
     sync.atomic_store(&gate.switching, false)
 }
 
-engine_init :: proc (state: ^EngineState, assets_path: string) {
-    util.watcher_init(&state.storage.art_watcher, assets_path)
+engine_init :: proc (engineState: ^EngineState, assets_path: string, userdata_path: string) {
+    engineState.startTime = time.now()
 
-    err := virtual.arena_init_growing(&state.world_arena)
-    if err != nil {
-        fmt.println("Could not init arena!")
-        return
-    }
-    xar.init(&state.entities, virtual.arena_allocator(&state.world_arena))
+    util.watcher_init(&engineState.storage.art_watcher, assets_path)
 
-    state.queued_renderbackend = state.render_state.graphicsState.renderBackend
+    engineState.queued_renderbackend = engineState.render_state.graphicsState.renderBackend
+
+    init_world_manager(&engineState.worldManager, userdata_path)
 }
 
-get_entity_count :: proc (state: ^EngineState) -> int {
-    return xar.array_len(state.entities)
+get_entity_count :: proc (state: ^EngineState, world: ^World) -> int {
+    return xar.array_len(world.entities)
 }
 
-get_entity_by_index :: proc (state: ^EngineState, index: int) -> ^Entity {
-    return xar.get_ptr(&state.entities, index)
+get_entity_by_index :: proc (state: ^EngineState, world: ^World, index: int) -> ^Entity {
+    return xar.get_ptr(&world.entities, index)
 }
 
 is_hidden_entity :: proc (entity: ^Entity) -> bool {
@@ -204,23 +208,23 @@ set_entity_gravity :: proc (entity: ^Entity, enabled: bool) {
     }
 }
 
-entity_clear :: proc (state: ^EngineState) {
-    xar.clear(&state.entities)
-    clear(&state.entity_id_map)
+entity_clear :: proc (state: ^EngineState, world: ^World) {
+    xar.clear(&world.entities)
+    clear(&world.entity_id_map)
 }
 
-create_entity_from_id :: proc (state: ^EngineState, id: EntityID, loc := #caller_location) -> ^Entity {
+create_entity_from_id :: proc (state: ^EngineState, world: ^World, id: EntityID, loc := #caller_location) -> ^Entity {
     entity: ^Entity
     err: runtime.Allocator_Error
-    if len(state.purged_entities) > 0 {
-        index := pop(&state.purged_entities)
-        entity = get_entity_by_index(state, cast(int)index)
+    if len(world.purged_entities) > 0 {
+        index := pop(&world.purged_entities)
+        entity = get_entity_by_index(state, world, cast(int)index)
         if entity == nil {
             panic("Why was entity null, we got index from purged entities list")
         }
         entity^ = {}
     } else {
-        entity, err = xar.push_back_elem_and_get_ptr(&state.entities, {})
+        entity, err = xar.push_back_elem_and_get_ptr(&world.entities, {})
         if err != nil {
             return nil
         }
@@ -233,7 +237,7 @@ create_entity_from_id :: proc (state: ^EngineState, id: EntityID, loc := #caller
     entity.vel   = {0,0,0}
     entity.force = {0,0,0}
 
-    prev_entity, found := state.entity_id_map[entity.id]
+    prev_entity, found := world.entity_id_map[entity.id]
     if found {
         fmt.println("AHH!! ENTITY ALREADY EXISTS", id, loc)
         // We don't add entity to map.
@@ -241,14 +245,14 @@ create_entity_from_id :: proc (state: ^EngineState, id: EntityID, loc := #caller
         return entity
     }
 
-    state.entity_id_map[entity.id] = entity
+    world.entity_id_map[entity.id] = entity
 
     return entity
 }
 
-create_entity :: proc (state: ^EngineState, loc := #caller_location) -> ^Entity {
+create_entity :: proc (state: ^EngineState, world: ^World, loc := #caller_location) -> ^Entity {
     id := rand.uint64()
-    entity := create_entity_from_id(state, id, loc)
+    entity := create_entity_from_id(state, world, id, loc)
     if entity == nil {
         return nil
     }
@@ -266,8 +270,8 @@ copy_entity_data :: proc (state: ^EngineState, from: ^Entity, to: ^Entity) {
     to.asset = from.asset
 }
 
-get_entity :: proc (state: ^EngineState, id: EntityID) -> ^Entity {
-    entity, found := state.entity_id_map[id]
+get_entity :: proc (state: ^EngineState, world: ^World, id: EntityID) -> ^Entity {
+    entity, found := world.entity_id_map[id]
     if !found {
         return nil
     }
@@ -278,12 +282,12 @@ kill_entity :: proc (state: ^EngineState, entity: ^Entity) {
     set_killed_entity(entity, true)
 }
 
-purge_entity :: proc (state: ^EngineState, entityIndex: u32) {
-    entity := get_entity_by_index(state, cast(int)entityIndex)
-    delete_key(&state.entity_id_map, entity.id)
+purge_entity :: proc (state: ^EngineState, world: ^World, entityIndex: u32) {
+    entity := get_entity_by_index(state, world, cast(int)entityIndex)
+    delete_key(&world.entity_id_map, entity.id)
     entity^ = {}
     set_killed_entity(entity, true)
-    append(&state.purged_entities, entityIndex)
+    append(&world.purged_entities, entityIndex)
 }
 
 valid_entity :: proc (state: ^EngineState, entity: ^Entity) -> bool {

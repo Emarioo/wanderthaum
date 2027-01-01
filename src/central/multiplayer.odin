@@ -57,7 +57,26 @@ connect_to_server :: proc (state: ^MultiplayerState, address: string, port: u16)
     fmt.println("I am connected!")
 
     // defer net.close(socket)
+
+
+    message := "Hello server!"
+
+    sent, send_err := net.send_tcp(socket, transmute([]u8)message)
+    if send_err != nil {
+        fmt.println("Send failed:", send_err)
+    }
+
+    buffer: [1024]u8
+
+    received, recv_err := net.recv_tcp(socket, buffer[:])
+    if recv_err != nil {
+        fmt.println("Receive failed:", recv_err)
+    }
+
+    data := buffer[:received]
+
 }
+
 
 start_server :: proc (state: ^MultiplayerState, port: u16) {
 
@@ -91,6 +110,19 @@ start_server :: proc (state: ^MultiplayerState, port: u16) {
 
         // Handle client.
         // defer net.close(client)
+    
+        buffer: [1024]u8
+        for {
+            received, recv_err := net.recv_tcp(client, buffer[:])
+            if recv_err != nil {
+                fmt.println("Receive failed:", recv_err)
+                break
+            }
+
+            data := buffer[:received]
+
+            fmt.printfln("CLIENT: %v", transmute(string)data)
+        }
     }
     
 }

@@ -57,8 +57,7 @@ RenderState :: struct {
     mesh_rect: graphics.Mesh,
     mesh_cube: graphics.Mesh,
 
-    camera_position : vec3,
-    camera_rotation : vec3,
+    camera: Camera,
 
     input_rotation : vec3,
 
@@ -353,6 +352,9 @@ render_state :: proc (state: ^EngineState) {
         return
     }
 
+    world := get_world(state, render.camera.worldId)
+
+
     
     // update_camera(render)
     update_projection(render)
@@ -392,9 +394,10 @@ render_state :: proc (state: ^EngineState) {
             gl.FrontFace(gl.CW)
 
             // render entities
+
             
-            for i in 0..<get_entity_count(state) {
-                entity := get_entity_by_index(state, i)
+            for i in 0..<get_entity_count(state, world) {
+                entity := get_entity_by_index(state, world, i)
 
                 if is_hidden_entity(entity) || is_killed_entity(entity) || entity.asset == nil {
                     continue
@@ -490,8 +493,8 @@ render_state :: proc (state: ^EngineState) {
                     //     render_model(state, asset.model, { 0, 0, 0}, {1,1,1})
                     // }
 
-                    for i in 0..<get_entity_count(state) {
-                        entity := get_entity_by_index(state, i)
+                    for i in 0..<get_entity_count(state, world) {
+                        entity := get_entity_by_index(state, world, i)
 
                         if is_hidden_entity(entity) || is_killed_entity(entity) || entity.asset == nil {
                             continue
@@ -673,9 +676,9 @@ render_model :: proc (state: ^EngineState, model: ^Model, transform: matrix[4,4]
 
             gl.UniformMatrix4fv(shader.uniforms["CONST.uTransform"].location, 1, false, transmute([^]f32) &tmp_transform)
             gl.UniformMatrix4fv(shader.uniforms["CONST.uProjection"].location, 1, false,  transmute([^]f32) &render.projection)
-            gl.Uniform3fv(shader.uniforms["CONST.cameraPos"].location, 1,  transmute([^]f32) &render.camera_position)
+            gl.Uniform3fv(shader.uniforms["CONST.cameraPos"].location, 1,  transmute([^]f32) &render.camera.position)
             // gl.Uniform3f(render.object_shader.shader.uniforms["uCameraPos"].location,
-                // render.camera_position.x, render.camera_position.y, render.camera_position.z)
+                // render.camera.position.x, render.camera.position.y, render.camera.position.z)
 
 
             for i in 0..<len(model.meshes) {
@@ -712,7 +715,7 @@ render_model :: proc (state: ^EngineState, model: ^Model, transform: matrix[4,4]
                     uProjection = render.projection,
                     diffuse_color = mesh.material.diffuse,
                     use_diffuseMap = cast(i32)mesh.material.useTexture,
-                    cameraPos = render.camera_position,
+                    cameraPos = render.camera.position,
                 }
                 
                 graphics.vulkan_draw_mesh(backend, backend.commandBuffers[backend.currentFrame], mesh, &backend.pipeline_object, slice.bytes_from_ptr(&push, size_of(push)), currentImage = currentImage)
@@ -928,7 +931,7 @@ billboard_update :: proc (render: ^RenderState, op: ^DrawOperation) {
     x: f32 = center_adjusted_x
     y: f32
     
-    camera_rotation := linalg.quaternion_from_euler_angles_f32(render.camera_rotation.y, render.camera_rotation.x, render.camera_rotation.z, .YXZ)
+    camera_rot := linalg.quaternion_from_euler_angles_f32(render.camera.rotation.y, render.camera.rotation.x, render.camera.rotation.z, .YXZ)
 
     for ci in 0..<len(op.text) {
         chr := op.text[ci]
@@ -947,17 +950,17 @@ billboard_update :: proc (render: ^RenderState, op: ^DrawOperation) {
         corner2 := vec3{x + wStride, y + height, 0}
         corner3 := vec3{x,           y + height, 0}
 
-        corner0 = quaternion_rotate_vec3(camera_rotation, corner0)
-        corner1 = quaternion_rotate_vec3(camera_rotation, corner1)
-        corner2 = quaternion_rotate_vec3(camera_rotation, corner2)
-        corner3 = quaternion_rotate_vec3(camera_rotation, corner3)
+        corner0 = quaternion_rotate_vec3(camera_rot, corner0)
+        corner1 = quaternion_rotate_vec3(camera_rot, corner1)
+        corner2 = quaternion_rotate_vec3(camera_rot, corner2)
+        corner3 = quaternion_rotate_vec3(camera_rot, corner3)
 
         corner0 += pos
         corner1 += pos
         corner2 += pos
         corner3 += pos
 
-        normal: vec3 = quaternion_rotate_vec3(camera_rotation, {0,0,1})
+        normal: vec3 = quaternion_rotate_vec3(camera_rot, {0,0,1})
 
         vertices: [4]Vertex = {
             { corner0, normal, { u/16, (v)/16 }},
@@ -1002,7 +1005,7 @@ billboard_end :: proc (render: ^RenderState) {
     push.uTransform = linalg.MATRIX4F32_IDENTITY
     push.uProjection = render.projection
     push.diffuse_color = vec3{1,1,1}
-    push.cameraPos = render.camera_position
+    push.cameraPos = render.camera.position
     push.use_diffuseMap = 1
 
 
@@ -1040,19 +1043,22 @@ update_projection :: proc (render : ^RenderState) {
     projection[1][1] *= -1
 
     model_view := glsl.inverse_mat4(
-        glsl.mat4Translate(render.camera_position) * 
-        glsl.mat4Rotate(vec3{0,1,0}, render.camera_rotation.y) * 
-        glsl.mat4Rotate(vec3{1,0,0}, render.camera_rotation.x)
+        glsl.mat4Translate(render.camera.position) * 
+        glsl.mat4Rotate(vec3{0,1,0}, render.camera.rotation.y) * 
+        glsl.mat4Rotate(vec3{1,0,0}, render.camera.rotation.x)
     )
     render.projection = projection * model_view
 }
 
 
 set_camera_rotation :: proc (engineState: ^EngineState, rotation: vec3) {
-    engineState.render_state.camera_rotation = rotation
+    engineState.render_state.camera.rotation = rotation
 }
 set_camera_position :: proc (engineState: ^EngineState, position: vec3) {
-    engineState.render_state.camera_position = position
+    engineState.render_state.camera.position = position
+}
+set_camera_worldId :: proc (engineState: ^EngineState, worldId: WorldID) {
+    engineState.render_state.camera.worldId = worldId
 }
 
 euler_from_entity_rot :: proc (entity: ^Entity) -> vec3 {
