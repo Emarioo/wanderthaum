@@ -71,6 +71,7 @@ Resource_Gate :: struct {
 EngineState :: struct {
 
     worldManager: WorldManager,
+    networkState: NetworkState,
 
     startTime:    time.Time,
     lastTime:     time.Time,
@@ -156,14 +157,18 @@ resource_end_switch :: proc(gate: ^Resource_Gate) {
     sync.atomic_store(&gate.switching, false)
 }
 
-engine_init :: proc (engineState: ^EngineState, assets_path: string, userdata_path: string) {
+engine_init :: proc (engineState: ^EngineState, port: u16, assets_path: string, userdata_path: string) {
     engineState.startTime = time.now()
 
     util.watcher_init(&engineState.storage.art_watcher, assets_path)
 
     engineState.queued_renderbackend = engineState.render_state.graphicsState.renderBackend
 
-    init_world_manager(&engineState.worldManager, userdata_path)
+    init_world_manager(engineState, userdata_path)
+
+    if engineState.server_mode {
+        start_server(&engineState.multiplayerState, port)
+    }
 }
 
 get_entity_count :: proc (state: ^EngineState, world: ^World) -> int {

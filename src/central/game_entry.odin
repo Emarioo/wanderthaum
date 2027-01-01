@@ -108,6 +108,8 @@ handle_arguments :: proc (state: ^GameState, args: []string) {
     test_mode   := false
     test_path: string 
 
+    dump_world  := false
+
     renderBackend: graphics.RenderBackend = .VULKAN
     // renderBackend: graphics.RenderBackend = .OPENGL
 
@@ -137,6 +139,14 @@ handle_arguments :: proc (state: ^GameState, args: []string) {
             }
             world_path = args[argi]
             argi += 1
+        } else if arg == "--dumpworld" {
+            if argi >= len(args) {
+                fmt.println("\033[31mERROR:\033[0m Missing path after ", arg)
+                os.exit(1)
+            }
+            dump_world = true
+            world_path = args[argi]
+            argi += 1
         } else if arg == "--test" {
             if argi >= len(args) {
                 fmt.println("\033[31mERROR:\033[0m Missing path after ", arg)
@@ -164,6 +174,13 @@ handle_arguments :: proc (state: ^GameState, args: []string) {
     if test_mode {
         fmt.println("Test-mode from ", test_path)
     }
+
+    if dump_world {
+        fmt.printfln("Dumping world %v", world_path)
+        engine.sync_world(&state.engineState, nil, world_path, .DUMP_WORLD)
+        os.exit(1)
+    }
+
 
     state.engineState.server_mode = server_mode
     state.port = cast(u16)port
@@ -316,7 +333,7 @@ tick_worker :: proc (state: ^GameState, thread_type: driver.ThreadType) {
             // If Player externally adds a new world (which they downloaded from internet or
             // they added a world they manually used ass backup or something) then we
             // want to detect and refresh.
-            engine.refresh_world_manager(&state.engineState.worldManager)
+            engine.refresh_world_manager(&state.engineState)
         }
     }
 

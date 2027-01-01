@@ -3,7 +3,12 @@
 
 # Servers in worldforge
 
-**userdata/saves/servers.txt**
+This file `userdata/saves/servers.txt` specifies which servers The World Forge should query for worlds.
+
+The world forge will ask the servers what worlds they provide and create portals for each
+one on the platform.
+
+Example of `servers.txt`:
 
 ```
 [localhost]

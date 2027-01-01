@@ -182,9 +182,9 @@ def compile_game(options: Options):
             try:
                 if OS == "windows":
                     tmp = '\\'
-                    run(f"{game_exe.replace('/',tmp)} {' '.join(options.run_args)}")
+                    run(f"{game_exe.replace('/',tmp)} {shlex.join(options.run_args)}")
                 else:
-                    run(f"{game_exe} {' '.join(options.run_args)}")
+                    run(f"{game_exe} {shlex.join(options.run_args)}")
             except KeyboardInterrupt:
                 pass
         

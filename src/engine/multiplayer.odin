@@ -7,21 +7,21 @@ import "core:os"
 
 
 WanderPacket_CreateEntity :: struct {
-    id: engine.EntityID,
+    id: EntityID,
     position: vec3,
     scale: vec3,
     rotation: vec3,
     vel: vec3,
 
-    type: engine.EntityType,
-    flags: engine.EntityFlag,
-    assetId: engine.AssetID,
+    type: EntityType,
+    flags: EntityFlag,
+    assetId: AssetID,
 
-    worldID: engine.WorldID,
+    worldID: WorldID,
 }
 
 WanderPacket_Position :: struct {
-    entityId: engine.EntityID,
+    entityId: EntityID,
     position: vec3,
     rotation: vec3,
 }
@@ -35,12 +35,12 @@ WanderPacket :: struct {
 }
 
 
-MultiplayerState :: struct {
+NetworkState :: struct {
     endpoint: net.Endpoint,
 
 }
 
-connect_to_server :: proc (state: ^MultiplayerState, address: string, port: u16) {
+connect_to_server :: proc (state: ^NetworkState, address: string, port: u16) {
     address, ok := net.parse_ip4_address("127.0.0.1")
     if !ok {
         return
@@ -78,7 +78,7 @@ connect_to_server :: proc (state: ^MultiplayerState, address: string, port: u16)
 }
 
 
-start_server :: proc (state: ^MultiplayerState, port: u16) {
+start_server :: proc (state: ^NetworkState, port: u16) {
 
     address, ok := net.parse_ip4_address("0.0.0.0")
     if !ok {
@@ -98,6 +98,11 @@ start_server :: proc (state: ^MultiplayerState, port: u16) {
     }
 
     fmt.printfln("Listening on port %v", port)
+
+    // @TODO Spawn listener thread
+
+    // @TODO Spawn thread for each connection.
+    //   In the future we may do it differently but it'll do for now.
 
     for {
         client, remote, err := net.accept_tcp(listener)

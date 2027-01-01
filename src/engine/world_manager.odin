@@ -40,9 +40,10 @@ World_Remote :: struct {
 }
 
 World :: struct {
-    name:   string,
-    id:     WorldID,
-    marked: bool,
+    name:          string,
+    id:            WorldID,
+    marked:        bool,
+    volatileWorld: bool, // volatile means world was created on the fly and is not backed by a file.
 
     worldData: union {
         World_Local,
@@ -62,7 +63,6 @@ WorldManager :: struct {
     world_id_map: map[WorldID]^World,
     mutex: sync.Mutex,
 
-    // @TODO THIS IS GAME SPECIFIC
     saveFolder: string,
     userdata_watcher: util.Watcher,
 }
@@ -100,28 +100,29 @@ init_world :: proc (world: ^World) {
 }
 
 // Always returns a result unless something seriously failed
-add_local_world_unsafe :: proc (worldManager: ^WorldManager, name: string, path: string) -> (WorldID, ^World) {
+add_local_world_unsafe :: proc (worldManager: ^WorldManager, name: string, path: string, volatileWorld: bool = false) -> (WorldID, ^World) {
     id := cast(WorldID)rand.uint64()
     world_obj: World
     world_obj.name = name
     world_obj.worldData = World_Local { path = path }
+    world_obj.volatileWorld = volatileWorld
 
     world, err := xar.append_and_get_ptr(&worldManager.worlds, world_obj)
     if err != nil {
         fmt.eprintfln("add_local_world(..., %v, %v), could not add world", name, path)
         panic("xar.append_and_get_ptr, out of memory?")
     }
-    worldManager.world_id_map[id] = world
-
     init_world(world)
+
+    worldManager.world_id_map[id] = world
 
     return id, world
 }
-add_local_world :: proc (worldManager: ^WorldManager, name: string, path: string) -> (WorldID, ^World) {
+add_local_world :: proc (worldManager: ^WorldManager, name: string, path: string, volatileWorld: bool = false) -> (WorldID, ^World) {
     sync.mutex_lock(&worldManager.mutex)
     defer sync.mutex_unlock(&worldManager.mutex)
 
-    return add_local_world_unsafe(worldManager, name, path)
+    return add_local_world_unsafe(worldManager, name, path, volatileWorld = volatileWorld)
 }
 
 // Always returns a result unless something seriously failed
@@ -149,15 +150,23 @@ add_remote_world :: proc (worldManager: ^WorldManager, name: string, address: st
     return add_remote_world_unsafe(worldManager, name, address, port)
 }
 
-get_list_of_world_ids :: proc (worldManager: ^WorldManager) -> [dynamic]WorldID {
+get_list_of_world_ids :: proc (worldManager: ^WorldManager, exclude_volatileWorlds: bool = false) -> [dynamic]WorldID {
     worldIds: [dynamic]WorldID
     for key, value in worldManager.world_id_map {
+        if value.volatileWorld && exclude_volatileWorlds {
+            continue
+        }
         append(&worldIds, key)
     }
     return worldIds
 }
 
-init_world_manager :: proc (worldManager: ^WorldManager, userdata_path: string) {
+init_world_manager :: proc (engineState: ^EngineState, userdata_path: string) {
+    if engineState.server_mode {
+        return
+    }
+
+    worldManager := &engineState.worldManager
 
     worldManager.saveFolder = strings.concatenate({userdata_path, string("/saves")})
     util.watcher_init(&worldManager.userdata_watcher, userdata_path)
@@ -174,12 +183,17 @@ init_world_manager :: proc (worldManager: ^WorldManager, userdata_path: string) 
         return
     }
 
-    refresh_world_manager(worldManager)
+    refresh_world_manager(engineState)
 }
 
-// @TODO THIS SHOULD BE MOVED TO GAME SPECIFIC CODE.
-refresh_world_manager :: proc (worldManager: ^WorldManager) {
+refresh_world_manager :: proc (engineState: ^EngineState) {
     
+    if engineState.server_mode {
+        return
+    }
+
+    worldManager := &engineState.worldManager
+
     sync.mutex_lock(&worldManager.mutex)
     defer sync.mutex_unlock(&worldManager.mutex)
 
@@ -277,17 +291,17 @@ refresh_world_manager :: proc (worldManager: ^WorldManager) {
 
 
     for key, value in worldManager.world_id_map {
-        if !value.marked {
+        if !value.marked && !value.volatileWorld {
             switch worldData in value.worldData {
                 case World_Local:
-                    fmt.printfln("World ref lost %v (%v)", value.name, worldData.path)
+                    fmt.printfln("World was deleted %v (%v)", value.name, worldData.path)
                 case World_Remote:
-                    fmt.printfln("World ref lost %v (%v:%v)", value.name, worldData.address, worldData.port)
+                    fmt.printfln("World was deleted %v (%v:%v)", value.name, worldData.address, worldData.port)
             }
         }
     }
 
-    fmt.println("Total worlds:", len(worldManager.world_id_map))
+    // fmt.println("Total worlds:", len(worldManager.world_id_map))
 }
 
 

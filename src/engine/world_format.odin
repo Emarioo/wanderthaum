@@ -74,6 +74,7 @@ WorldFormat_Asset :: struct {
 World_Operation :: enum {
     SAVE_WORLD,
     LOAD_WORLD,
+    DUMP_WORLD,
 }
 
 WorldFormat_State :: struct {
@@ -81,6 +82,8 @@ WorldFormat_State :: struct {
     path:        string,
     engineState: ^EngineState,
     world:       ^World,
+
+    header: WorldFormat_Header,
 }
 
 
@@ -91,7 +94,7 @@ sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, oper
     writtenBytes: int
     seekOffset: i64
 
-    fmt.println(path, operation)
+    // fmt.println(path, operation)
 
     defer {
         if file != nil {
@@ -105,10 +108,10 @@ sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, oper
     // @TODO We should validate values in the data. For example offset to TOC data is within range of the file.
     //   Seek should fail but still.
 
-    if operation == .LOAD_WORLD {
-        header: WorldFormat_Header
-        readBytes: int
+    if operation == .LOAD_WORLD || operation == .DUMP_WORLD {
 
+        dumping := operation == .DUMP_WORLD
+        loading := operation == .LOAD_WORLD
         
         file, err = os.open(path, {.Read})
         if err != nil {
@@ -124,24 +127,48 @@ sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, oper
 
         read_offset : int = 0
 
+        //
+        //  Header and Table of Contents always exists
+        //
+
+        header: WorldFormat_Header
         read_header(&formatState, &header) or_return
         read_offset += size_of(header)
-        // fmt.println(header)
+        
+        if dumping {
+            fmt.println(header)
+        }
 
-            
         tocEntry_asset: WorldFormat_TOC_Entry
         tocEntry_entity: WorldFormat_TOC_Entry
-        read_toc_entry(&formatState, 0, &tocEntry_asset) or_return
-        read_toc_entry(&formatState, 1, &tocEntry_entity) or_return
-        // fmt.println(tocEntry_asset)
-        // fmt.println(tocEntry_entity)
+        for toc_index in 0..<header.toc_count {
+            tocEntry: WorldFormat_TOC_Entry
+            read_toc_entry(&formatState, cast(int)toc_index, &tocEntry) or_return
 
+            if dumping {
+                fmt.println(tocEntry)
+            }
+            if tocEntry.type == .ASSET_ARRAY {
+                tocEntry_asset = tocEntry
+            } else if tocEntry.type == .ENTITY_ARRAY {
+                tocEntry_entity = tocEntry
+            }
+        }
+
+
+        //
+        //  Specific data
+        //
         
         assetArray: WorldFormat_TOC_AssetArray
 
         read_offset = cast(int)tocEntry_asset.offset
         read_bytes(&formatState, read_offset, (transmute([^]byte)(&assetArray))[:size_of(assetArray)]) or_return
         read_offset += size_of(assetArray)
+
+        if dumping {
+            fmt.println(assetArray)
+        }
 
         assetMap: map[u64]string
         defer {
@@ -158,7 +185,10 @@ sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, oper
 
             name := strings.trim_right(string(assetItem.name[:]), "\x00")
             assetMap[assetItem.id] = strings.clone(name)
-            // fmt.println("AssetItem", assetItem.id, name, assetItem.name)
+
+            if dumping {
+                fmt.println("WorldFormat_Asset", assetItem.id, name)
+            }
         }
 
         entityArray: WorldFormat_TOC_EntityArray
@@ -167,41 +197,58 @@ sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, oper
         read_bytes(&formatState, read_offset,  (transmute([^]byte)(&entityArray))[:size_of(entityArray)]) or_return
         read_offset += size_of(entityArray)
 
+        if dumping {
+            fmt.println(entityArray)
+        }
+
         // @TODO Properly kill/delete all entities?
         //   Maybe this is the proper way because we want to clear and refresh previous state completely.
         //   We don't want to kill and have background things happening. Since when we saved the entities
         //   we didn't kill it and don't expect background things to happen.
-        entity_clear(engineState, world)
+        if loading {
+            entity_clear(engineState, world)
+        }
 
         for ai in 0..<entityArray.entity_count {
             entityItem: WorldFormat_Entity
             read_bytes(&formatState, read_offset, (transmute([^]byte)(&entityItem))[:size_of(entityItem)]) or_return
             read_offset += size_of(entityItem)
-            // fmt.println(entityItem)
 
-            prev_entity := get_entity(engineState, world, entityItem.id)
-            entity_id   := entityItem.id
-            if prev_entity != nil {
-                entity_id = rand.uint64()
-                fmt.println("DUPLICATE! ", ai, entityItem)
+            if dumping {
+                fmt.println(entityItem)
             }
 
-            entity := create_entity_from_id(engineState, world, entityItem.id)
-            copy_entity_to_game(&entityItem, entity)
-            assetName, exists := assetMap[entityItem.assetID]
-            if exists {
-                asset, exists := engineState.storage.assets_by_name[assetName]
+            if loading {
+                prev_entity := get_entity(engineState, world, entityItem.id)
+                entity_id   := entityItem.id
+                if prev_entity != nil {
+                    entity_id = rand.uint64()
+                    fmt.println("DUPLICATE! ", ai, entityItem)
+                }
+
+                entity := create_entity_from_id(engineState, world, entityItem.id)
+                copy_entity_to_game(&entityItem, entity)
+                assetName, exists := assetMap[entityItem.assetID]
                 if exists {
-                    entity.asset = asset
-                } else {
-                    // create dummy asset, later when registering it we "fill it"
-                    asset = register_asset_empty(engineState, assetName)
-                    entity.asset = asset
+                    asset, exists := engineState.storage.assets_by_name[assetName]
+                    if exists {
+                        entity.asset = asset
+                    } else {
+                        // create dummy asset, later when registering it we "fill it"
+                        asset = register_asset_empty(engineState, assetName)
+                        entity.asset = asset
+                    }
                 }
             }
         }
 
         // @TODO When loading we should not immediately update entity data.
+        //    Me later: I never mentioned why, i am guessing it's because another thread
+        //    might be reading the data so we should parse all data out, then in a smalll
+        //    time frame mutex lock world and entities while loading the data.
+        //    The format is fairly compact so if we just read whole file with to get the slow part done (file IO)
+        //    then we can lock the world/entities while parsing the format. Parsing out data into intermediate
+        //    data is somewhat unnecessary. We do it a bit with assetMap i suppose.
 
         // @TODO When loading world we need to check if game version is different from current
         //   if so we should try to transform it into current version.
@@ -209,6 +256,8 @@ sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, oper
 
     } else if operation == .SAVE_WORLD {
         header: WorldFormat_Header
+
+        verbose := false
 
         parent_folder := os.dir(path)
         if !os.exists(parent_folder) {
@@ -238,7 +287,9 @@ sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, oper
         header.toc_offset = cast(u64)(write_offset + size_of(header))
 
         write_header(&formatState, &header) or_return
-        // fmt.println(header)
+        if verbose {
+            fmt.println(header)
+        }
 
 
         tocEntry_asset: WorldFormat_TOC_Entry
@@ -249,11 +300,11 @@ sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, oper
         // tocEntry_asset.offset = 0; set later
         
         tocEntry_entity: WorldFormat_TOC_Entry
-        tocEntry_asset.type = .ENTITY_ARRAY
-        tocEntry_asset.flags = 0
-        tocEntry_asset.id = rand.uint32()
-        tocEntry_asset.size = 0
-        // tocEntry_asset.offset = 0; set later
+        tocEntry_entity.type = .ENTITY_ARRAY
+        tocEntry_entity.flags = 0
+        tocEntry_entity.id = rand.uint32()
+        tocEntry_entity.size = 0
+        // tocEntry_entity.offset = 0; set later
 
 
         write_offset = size_of(header) + 2 * size_of(tocEntry_asset)
@@ -262,10 +313,13 @@ sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, oper
         assetArray.asset_count = cast(u32) len(engineState.storage.assets_by_name)
         assetArray.asset_offset = cast(u64)(write_offset + size_of(assetArray))
         
+        tocEntry_asset.size = cast(u64)size_of(WorldFormat_TOC_AssetArray) + cast(u64)assetArray.asset_count * cast(u64)size_of(WorldFormat_Asset)
         tocEntry_asset.offset = cast(u64)write_offset
         write_bytes(&formatState, write_offset, (transmute([^]byte)(&assetArray))[:size_of(assetArray)]) or_return
         write_offset += size_of(assetArray)
-        // fmt.println(assetArray)
+        if verbose {
+            fmt.println(assetArray)
+        }
 
         for name, asset in engineState.storage.assets_by_name {
             assetItem: WorldFormat_Asset
@@ -276,18 +330,18 @@ sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, oper
 
             write_bytes(&formatState, write_offset, (transmute([^]byte)(&assetItem))[:size_of(assetItem)]) or_return
             write_offset += size_of(assetItem)
-            // fmt.println(assetItem)
+            if verbose {
+                fmt.println(assetItem)
+            }
         }
         
+        tocEntry_entity.offset = cast(u64)write_offset
+
         entityArray: WorldFormat_TOC_EntityArray
-        entityArray.entity_count = cast(u32) get_entity_count(engineState, world)
         entityArray.entity_offset = cast(u64)(write_offset + size_of(entityArray))
 
-        tocEntry_entity.offset = cast(u64)write_offset
-        write_bytes(&formatState, write_offset, (transmute([^]byte)(&entityArray))[:size_of(entityArray)]) or_return
+        // EntityArray is written later.
         write_offset += size_of(entityArray)
-        // fmt.println(entityArray)
-
         
         for ei in 0..<get_entity_count(engineState, world) {
             entity := get_entity_by_index(engineState, world, ei)
@@ -302,13 +356,24 @@ sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, oper
 
             write_bytes(&formatState, write_offset, (transmute([^]byte)(&entityItem))[:size_of(entityItem)]) or_return
             write_offset += size_of(entityItem)
-            // fmt.println(entityItem)
+            if verbose {
+                fmt.println(entityItem)
+            }
+            entityArray.entity_count += 1
+        }
+
+        tocEntry_entity.size = cast(u64)size_of(WorldFormat_TOC_EntityArray) + cast(u64)entityArray.entity_count * cast(u64)size_of(WorldFormat_Entity)
+        write_bytes(&formatState, cast(int)tocEntry_entity.offset, (transmute([^]byte)(&entityArray))[:size_of(entityArray)]) or_return
+        if verbose {
+            fmt.println(entityArray)
         }
         
         write_toc_entry(&formatState, 0, &tocEntry_asset) or_return
         write_toc_entry(&formatState, 1, &tocEntry_entity) or_return
-        // fmt.println(tocEntry_asset)
-        // fmt.println(tocEntry_entity)
+        if verbose {
+            fmt.println(tocEntry_asset)
+            fmt.println(tocEntry_entity)
+        }
     }
 
     err = os.close(file)
@@ -321,18 +386,32 @@ sync_world :: proc (engineState: ^EngineState, world: ^World, path: string, oper
 
 write_header :: proc (state: ^WorldFormat_State, header: ^WorldFormat_Header, loc := #caller_location) -> bool {
     offset := 0
-    return write_bytes(state, offset, (transmute([^]byte)(header))[:size_of(header^)], loc)
+    ok := write_bytes(state, offset, (transmute([^]byte)(header))[:size_of(header^)], loc)
+    if ok {
+        state.header = header^
+    }
+    return ok
 }
 read_header :: proc (state: ^WorldFormat_State, header: ^WorldFormat_Header, loc := #caller_location) -> bool {
     offset := 0
-    return read_bytes(state, offset, (transmute([^]byte)(header))[:size_of(header^)], loc)
+    ok := read_bytes(state, offset, (transmute([^]byte)(header))[:size_of(header^)], loc)
+    if ok {
+        state.header = header^
+    }
+    return ok
 }
 write_toc_entry :: proc (state: ^WorldFormat_State, index: int, toc_entry: ^WorldFormat_TOC_Entry, loc := #caller_location) -> bool {
-    offset := size_of(WorldFormat_Header) + index * size_of(toc_entry^)
+    if state.header.toc_offset < size_of(WorldFormat_Header) {
+        panic("Invalid header.toc_offset, did you write header?")
+    }
+    offset := cast(int)state.header.toc_offset + cast(int)index * cast(int)size_of(toc_entry^)
     return write_bytes(state, offset, (transmute([^]byte)(toc_entry))[:size_of(toc_entry^)], loc)
 }
 read_toc_entry :: proc (state: ^WorldFormat_State, index: int, toc_entry: ^WorldFormat_TOC_Entry, loc := #caller_location) -> bool {
-    offset := size_of(WorldFormat_Header) + index * size_of(toc_entry^)
+    if state.header.toc_offset < size_of(WorldFormat_Header) {
+        panic("Invalid header.toc_offset, did you read header?")
+    }
+    offset := cast(int)state.header.toc_offset + cast(int)index * cast(int)size_of(toc_entry^)
     return read_bytes(state, offset, (transmute([^]byte)(toc_entry))[:size_of(toc_entry^)], loc)
 }
 

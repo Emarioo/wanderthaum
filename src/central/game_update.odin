@@ -30,7 +30,7 @@ game_init :: proc (state: ^GameState) {
     assets_path := strings.concatenate({state.engineState.game_directory, "/assets"})
 
     // @TODO userdata folder is CWD but it should be $XDG_USER_RUNTIME/wanderthaum/userdata or whatever.
-    engine.engine_init(&state.engineState, assets_path, "userdata")
+    engine.engine_init(&state.engineState, state.port, assets_path, "userdata")
     
     // @TODO Try reading settings from a file
     keybindings_path := "userdata/keybindings.txt"
@@ -59,7 +59,7 @@ game_init :: proc (state: ^GameState) {
         // Users can modify their worldforge to their liking?
         worldforge_path := strings.clone(string("userdata/worldforge.wth"))
 
-        worldId, world := engine.add_local_world(&state.engineState.worldManager, "worldforge", worldforge_path)
+        worldId, world := engine.add_local_world(&state.engineState.worldManager, "worldforge", worldforge_path, volatileWorld = true)
 
         if !os.exists(worldforge_path) {
             // Create default worldforge if it doesn't exist.
@@ -325,7 +325,7 @@ check_world_forge :: proc (state: ^GameState) {
 
                 portalAsset := engine.find_asset_by_name(&state.engineState.storage, "portal")
 
-                worldIds := engine.get_list_of_world_ids(&state.engineState.worldManager)
+                worldIds := engine.get_list_of_world_ids(&state.engineState.worldManager, exclude_volatileWorlds = true)
                 defer delete(worldIds)
         
                 for worldIndex in 0..<len(worldIds) {
@@ -378,23 +378,28 @@ check_world_forge :: proc (state: ^GameState) {
 
                 if dist < 1.2 {
 
-                    world := engine.get_world(&state.engineState.worldManager, entity.worldID)
-                    if world != nil {
-                        switch worldData in world.worldData {
+                    newWorld := engine.get_world(&state.engineState.worldManager, entity.worldID)
+                    if newWorld != nil {
+                        switch newWorldData in newWorld.worldData {
                             case engine.World_Local:
-                                if len(worldData.path) > 0 {
-                                    res := engine.sync_world(&state.engineState, world, state.default_world_path, .SAVE_WORLD)
-                                    if !res {
-                                        // error printed
-                                    } else {
+                                if len(newWorldData.path) > 0 {
+                                    okay := true
+                                    oldWorldData, is_local := world.worldData.(engine.World_Local)
+                                    if is_local && !world.volatileWorld {
+                                        okay = engine.sync_world(&state.engineState, world, oldWorldData.path, .SAVE_WORLD)
+                                        if !okay {
+                                            // @TODO Error is currently printed by sync_world but won't be in the future.
+                                        }
+                                    }
+                                    if okay {
                                         state.worldForgeEntityID = engine.INVALID_ENTITY_ID
-                                        res := engine.sync_world(&state.engineState, world, worldData.path, .LOAD_WORLD)
+                                        res := engine.sync_world(&state.engineState, newWorld, newWorldData.path, .LOAD_WORLD)
                                         if !res {
                                             // error printed
                                         } else {
-                                            state.default_world_path = worldData.path
+                                            state.activeWorldId = entity.worldID
                                             try_create_player(state)
-                                            fmt.println("Loaded world", worldData.path)
+                                            fmt.println("Loaded world", newWorldData.path)
                                         }
                                     }
                                 }
@@ -465,9 +470,10 @@ create_new_world :: proc (state: ^GameState, name: string) -> bool {
     world_path := strings.concatenate({folder_path, "/world.wth"})
     camp_path := strings.concatenate({state.engineState.storage.game_directory, "/assets/worlds/camp.wth"})
 
+    create_blank := false
     if !os.exists(camp_path) {
-        fmt.println("Template world does not exist", camp_path)
-        return false
+        create_blank = true
+        fmt.printfln("WARNING: Template world does not exist (%v). Creating an empty one.", camp_path)
     }
 
     err := os.make_directory_all(folder_path)
@@ -481,10 +487,19 @@ create_new_world :: proc (state: ^GameState, name: string) -> bool {
         return false
     }
 
-    err = os.copy_file(world_path, camp_path)
-    if err != nil {
-        fmt.println("Cannot copy", camp_path, "->", world_path)
-        return false
+    if create_blank {
+        blank: engine.World
+        synced := engine.sync_world(&state.engineState, &blank, world_path, .SAVE_WORLD)
+        if !synced {
+            fmt.printfln("ERROR: Could not create blank world (%v)", world_path)
+            return false
+        }
+    } else {
+        err = os.copy_file(world_path, camp_path)
+        if err != nil {
+            fmt.println("Cannot copy", camp_path, "->", world_path)
+            return false
+        }
     }
     // Simply copying the world should cause file watcher to update portals.
 

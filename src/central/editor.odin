@@ -782,10 +782,10 @@ tick_editor :: proc (gameState: ^GameState) {
             entity.pos = editor.editorCamera_pos + look_vector * 5
 
             if isKeyDown(actor, .EDITOR_APPEND_SELECT) {
-                entity.type = .STATIC
-            } else {
                 entity.type = .MONSTER
                 entity.flags |= engine.ENTITY_FLAG_MOVABLE
+            } else {
+                entity.type = .STATIC
             }
 
             push_event_empty(gameState, entity.id)
